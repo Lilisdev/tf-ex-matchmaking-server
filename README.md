@@ -57,6 +57,7 @@ Everything is configured through environment variables. All of them are optional
 | `MIN_CLIENT_VERSION`    | `0.0.0`                | Oldest TF.EX version allowed to connect                                    |
 | `RELAY_PUBLIC_PORTS`    | _(unset)_              | UDP port(s) players reach the relay on, when it sits behind a port mapping |
 | `RELAY_PORT_CHECK_HOST` | `host.docker.internal` | Host used to find the public relay port within `RELAY_PUBLIC_PORTS`        |
+| `ALLOWED_ORIGINS`       | _(unset)_              | Browser origins let in (comma separated, e.g. `https://hyperfold.lilis.dev`); unset refuses every browser |
 | `DRAIN_DEADLINE_SECS`   | `2640`                 | On SIGTERM, how long running games may finish before the server exits      |
 
 ## Relay (optional)
