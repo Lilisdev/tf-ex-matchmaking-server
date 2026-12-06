@@ -1,0 +1,158 @@
+//! Hyperfold's lobby host controls: the host tells the others it is editing the lobby settings,
+//! closes or reopens empty seats, and sends away the device on a seat. Only the host of an idle
+//! lobby (not in game, no series, not ranked) may use them.
+
+use std::net::SocketAddr;
+
+use tracing::info;
+
+use super::{lobby::{Departure, LobbyKind}, AppState};
+use crate::msg::ServerMsg;
+
+pub const KICKED_BY_HOST_REASON: &str = "The lobby leader removed you from the lobby";
+
+impl AppState {
+    async fn with_hosted_lobby<T>(
+        &self,
+        addr: SocketAddr,
+        f: impl FnOnce(&mut super::lobby::Lobby) -> Result<T, String>,
+    ) -> Result<(String, T), String> {
+        let mut lobbies = self.lobbies.lock().await;
+        let member = addr.to_string();
+        let lobby = lobbies
+            .iter_mut()
+            .find(|l| l.players().iter().any(|p| p.addr() == member))
+            .ok_or("Lobby not found".to_string())?;
+        if !lobby.is_host_addr(&member) {
+            return Err("Only the host can do that".to_string());
+        }
+        if lobby.kind() == LobbyKind::Ranked {
+            return Err("Ranked lobbies can't change".to_string());
+        }
+        let value = f(lobby)?;
+        Ok((lobby.room_id(), value))
+    }
+
+    /// The host opened or left its lobby settings. Returns the lobby to update.
+    pub async fn set_host_editing(&self, addr: SocketAddr, editing: bool) -> Result<String, String> {
+        let (room_id, ()) = self
+            .with_hosted_lobby(addr, |lobby| {
+                if editing && lobby.in_game() {
+                    return Err("Lobby already started".to_string());
+                }
+                lobby.set_host_editing(editing);
+                Ok(())
+            })
+            .await?;
+        Ok(room_id)
+    }
+
+    /// The host closes or reopens an empty seat. Returns the lobby to update.
+    pub async fn set_seat_closed(&self, addr: SocketAddr, seat: usize, closed: bool) -> Result<String, String> {
+        let (room_id, ()) = self
+            .with_hosted_lobby(addr, |lobby| {
+                if lobby.in_game() || lobby.series_in_progress() {
+                    return Err("Lobby already started".to_string());
+                }
+                lobby.set_seat_closed(seat, closed)
+            })
+            .await?;
+        Ok(room_id)
+    }
+
+    /// The host sends away the device on a seat (its every local player). Returns the lobbies to
+    /// update.
+    pub async fn kick_seat(&self, addr: SocketAddr, seat: usize) -> Result<Vec<String>, String> {
+        let (_, target) = self
+            .with_hosted_lobby(addr, |lobby| {
+                if lobby.in_game() || lobby.series_in_progress() {
+                    return Err("Lobby already started".to_string());
+                }
+                let target = lobby.addr_on_seat(seat).ok_or(format!("Nobody on seat {}", seat))?;
+                if target == addr.to_string() {
+                    return Err("The host can't kick itself".to_string());
+                }
+                Ok(target)
+            })
+            .await?;
+        let target_addr: SocketAddr = target.parse().map_err(|_| "Bad seat address".to_string())?;
+        info!("{} kicks seat {} ({})", addr, seat, target);
+        let room_ids = self.remove_from_lobby(target_addr, Departure::Left).await?;
+        self.send_msg_to_addrs(
+            &[target],
+            ServerMsg::KickedFromLobby { reason: KICKED_BY_HOST_REASON.to_string() },
+        )
+        .await;
+        self.purge_lobby_async().await;
+        Ok(room_ids)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::test_support::*;
+    use super::super::lobby::LobbyKind;
+
+    async fn two_in_a_lobby() -> (super::AppState, std::net::SocketAddr, std::net::SocketAddr, String) {
+        let host = test_addr(1);
+        let guest = test_addr(2);
+        let state = state_with_clients(&[host, guest]).await;
+        let mut payload = lobby_payload(LobbyKind::Standard, "room-1");
+        let created = state.add_lobby(&mut payload, host, 1).await.unwrap();
+        state
+            .join_lobby(created.room_id(), guest, "guest".to_string(), true, 1)
+            .await
+            .unwrap();
+        (state, host, guest, created.room_id())
+    }
+
+    async fn lobby(state: &super::AppState, room_id: &str) -> super::super::lobby::Lobby {
+        state.lobbies.lock().await.iter().find(|l| l.room_id() == room_id).unwrap().clone()
+    }
+
+    #[tokio::test]
+    async fn host_editing_is_shared_and_host_only() {
+        let (state, host, guest, room) = two_in_a_lobby().await;
+        assert!(state.set_host_editing(guest, true).await.is_err());
+        state.set_host_editing(host, true).await.unwrap();
+        assert!(lobby(&state, &room).await.host_editing());
+        let json = serde_json::to_string(&lobby(&state, &room).await).unwrap();
+        assert!(json.contains("\"HostEditing\":true"), "{json}");
+        state.set_host_editing(host, false).await.unwrap();
+        assert!(!lobby(&state, &room).await.host_editing());
+    }
+
+    #[tokio::test]
+    async fn closed_seat_is_skipped_and_reopened() {
+        let host = test_addr(1);
+        let guest = test_addr(2);
+        let state = state_with_clients(&[host, guest]).await;
+        let mut payload = lobby_payload(LobbyKind::Standard, "room-1");
+        let created = state.add_lobby(&mut payload, host, 1).await.unwrap();
+        let room = created.room_id();
+        // Seat 0 is the host's: can't close it.
+        assert!(state.set_seat_closed(host, 0, true).await.is_err());
+        state.set_seat_closed(host, 1, true).await.unwrap();
+        let before = lobby(&state, &room).await;
+        assert_eq!(before.closed_seats(), &[1]);
+        assert_eq!(before.free_seats(), before.max_players() - 2);
+        state.join_lobby(room.clone(), guest, "guest".to_string(), true, 1).await.unwrap();
+        let after = lobby(&state, &room).await;
+        let seat = after.players().iter().find(|p| p.addr() == guest.to_string()).unwrap().seat();
+        assert_eq!(seat, 2, "the guest sits past the closed seat");
+        state.set_seat_closed(host, 1, false).await.unwrap();
+        assert!(lobby(&state, &room).await.closed_seats().is_empty());
+    }
+
+    #[tokio::test]
+    async fn host_kicks_a_seat_but_not_itself() {
+        let (state, host, guest, room) = two_in_a_lobby().await;
+        assert!(state.kick_seat(guest, 0).await.is_err(), "only the host");
+        assert!(state.kick_seat(host, 0).await.is_err(), "not itself");
+        let seat = lobby(&state, &room).await.players().iter().find(|p| p.addr() == guest.to_string()).unwrap().seat();
+        state.kick_seat(host, seat).await.unwrap();
+        let after = lobby(&state, &room).await;
+        assert_eq!(after.players().len(), 1);
+        assert!(after.players()[0].is_host());
+    }
+}

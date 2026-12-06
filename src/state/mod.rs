@@ -5,6 +5,7 @@ pub mod connectivity;
 pub mod countdown;
 pub mod drain;
 pub mod end_game;
+pub mod host_controls;
 pub mod lobby;
 pub mod match_report;
 pub mod queue;

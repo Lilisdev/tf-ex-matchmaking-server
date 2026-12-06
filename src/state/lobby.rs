@@ -105,6 +105,12 @@ pub struct Lobby {
     is_report_enabled: bool,
     #[serde(default)]
     is_spectator_hosted: bool,
+    /// Hyperfold: the host is on its lobby settings screen (the others show it waiting).
+    #[serde(default)]
+    host_editing: bool,
+    /// Hyperfold: seats the host closed (nobody joins them; they count as taken).
+    #[serde(default)]
+    closed_seats: Vec<usize>,
     #[serde(skip)]
     origin: Option<Location>,
     #[serde(skip)]
@@ -327,7 +333,9 @@ impl Lobby {
     }
 
     pub fn free_seats(&self) -> usize {
-        self.max_players().saturating_sub(self.players.len())
+        self.max_players()
+            .saturating_sub(self.players.len())
+            .saturating_sub(self.closed_empty_seats())
     }
 
     fn addr_of_peer(&self, peer: &str) -> Option<String> {
@@ -481,6 +489,9 @@ impl Lobby {
     }
 
     pub fn set_in_game(&mut self, in_game: bool) {
+        if in_game {
+            self.host_editing = false;
+        }
         self.in_game_since = in_game.then(Instant::now);
         self.in_game = in_game;
         self.match_players = if in_game {
@@ -594,8 +605,60 @@ impl Lobby {
 
     fn first_free_seat(&self) -> usize {
         (0..MAX_PLAYERS)
-            .find(|seat| !self.players.iter().any(|p| p.seat == *seat))
+            .find(|seat| {
+                !self.players.iter().any(|p| p.seat == *seat) && !self.closed_seats.contains(seat)
+            })
+            .or_else(|| (0..MAX_PLAYERS).find(|seat| !self.players.iter().any(|p| p.seat == *seat)))
             .unwrap_or(self.players.len())
+    }
+
+    /// Closed seats nobody sits on, below the lobby's size.
+    fn closed_empty_seats(&self) -> usize {
+        let max = self.max_players();
+        self.closed_seats
+            .iter()
+            .filter(|seat| **seat < max && !self.players.iter().any(|p| p.seat == **seat))
+            .count()
+    }
+
+    pub fn is_host_addr(&self, addr: &str) -> bool {
+        self.players.iter().any(|p| p.addr == addr && p.is_host)
+    }
+
+    pub fn host_editing(&self) -> bool {
+        self.host_editing
+    }
+
+    pub fn set_host_editing(&mut self, editing: bool) {
+        self.host_editing = editing;
+    }
+
+    pub fn closed_seats(&self) -> &[usize] {
+        &self.closed_seats
+    }
+
+    /// Closes or reopens a seat. A seat someone sits on can't be closed (kick first).
+    pub fn set_seat_closed(&mut self, seat: usize, closed: bool) -> Result<(), String> {
+        if seat >= self.max_players() {
+            return Err(format!("No seat {}", seat));
+        }
+        if closed {
+            if self.players.iter().any(|p| p.seat == seat) {
+                return Err(format!("Seat {} is taken", seat));
+            }
+            if !self.closed_seats.contains(&seat) {
+                self.closed_seats.push(seat);
+                self.closed_seats.sort_unstable();
+            }
+        } else {
+            self.closed_seats.retain(|s| *s != seat);
+        }
+        Ok(())
+    }
+
+    /// The device (address) sitting on a seat.
+    pub fn addr_on_seat(&self, seat: usize) -> Option<String> {
+        self.players.iter().find(|p| p.seat == seat).map(|p| p.addr.clone())
     }
 
     pub fn add_spectator(&mut self, player: Player) {
@@ -607,6 +670,10 @@ impl Lobby {
         self.players.retain(|p| p.addr() != addr);
         self.spectators.retain(|p| p.addr() != addr);
         self.membership_changed_at = Some(Instant::now());
+
+        if !self.players.iter().any(|p| p.is_host) {
+            self.host_editing = false;
+        }
 
         if self.players.len() != seated_before {
             self.abort_series("PLAYER LEFT");
@@ -967,6 +1034,8 @@ impl LobbyBuilder {
             is_checking_connections: false,
             is_report_enabled: self.is_report_enabled,
             is_spectator_hosted: self.is_spectator_hosted,
+            host_editing: false,
+            closed_seats: vec![],
             origin: self.origin,
             membership_changed_at: None,
             all_ready_since: None,

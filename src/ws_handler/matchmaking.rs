@@ -806,6 +806,38 @@ pub async fn handle_socket(
                             }
                         }
                     }
+                    ClientMsg::SetHostEditing { editing } => {
+                        match cloned_state_recv.set_host_editing(ip, editing).await {
+                            Ok(room_id) => {
+                                if let Err(err) = cloned_state_recv.send_lobby_update(room_id).await {
+                                    warn!("Could not send lobby update (lobby likely gone): {}", err);
+                                }
+                            }
+                            Err(err) => warn!("{} host editing refused : {}", who, err),
+                        }
+                    }
+                    ClientMsg::SetSeatClosed { seat, closed } => {
+                        match cloned_state_recv.set_seat_closed(ip, seat, closed).await {
+                            Ok(room_id) => {
+                                if let Err(err) = cloned_state_recv.send_lobby_update(room_id).await {
+                                    warn!("Could not send lobby update (lobby likely gone): {}", err);
+                                }
+                            }
+                            Err(err) => warn!("{} seat close refused : {}", who, err),
+                        }
+                    }
+                    ClientMsg::KickSeat { seat } => {
+                        match cloned_state_recv.kick_seat(ip, seat).await {
+                            Ok(room_ids) => {
+                                for room_id in room_ids {
+                                    if let Err(err) = cloned_state_recv.send_lobby_update(room_id).await {
+                                        warn!("Could not send lobby update (lobby likely gone): {}", err);
+                                    }
+                                }
+                            }
+                            Err(err) => warn!("{} kick refused : {}", who, err),
+                        }
+                    }
                     ClientMsg::PeerMeasured { room_peer_id } => {
                         cloned_state_recv
                             .record_peer_measured(ip, room_peer_id)

@@ -211,6 +211,19 @@ pub enum ClientMsg {
     PeerMeasured {
         room_peer_id: String,
     },
+    /// Hyperfold: the host opened (true) or left (false) its lobby settings.
+    SetHostEditing {
+        editing: bool,
+    },
+    /// Hyperfold: the host closes or reopens an empty seat.
+    SetSeatClosed {
+        seat: usize,
+        closed: bool,
+    },
+    /// Hyperfold: the host sends away the device sitting on a seat (not its own).
+    KickSeat {
+        seat: usize,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
