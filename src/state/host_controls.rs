@@ -74,6 +74,21 @@ impl AppState {
         Ok(room_id)
     }
 
+    /// The host gives the crown to another device. Returns the lobby to update.
+    pub async fn give_crown(&self, addr: SocketAddr, seat: usize) -> Result<String, String> {
+        let member = addr.to_string();
+        let (room_id, ()) = self
+            .with_hosted_lobby(addr, |lobby| {
+                if lobby.in_game() || lobby.series_in_progress() {
+                    return Err("Lobby already started".to_string());
+                }
+                lobby.give_crown(&member, seat)
+            })
+            .await?;
+        info!("{} gives the crown to seat {}", addr, seat);
+        Ok(room_id)
+    }
+
     /// The host sends away the device on a seat (its every local player). Returns the lobbies to
     /// update.
     pub async fn kick_seat(&self, addr: SocketAddr, seat: usize) -> Result<Vec<String>, String> {
@@ -122,6 +137,19 @@ mod tests {
 
     async fn lobby(state: &super::AppState, room_id: &str) -> super::super::lobby::Lobby {
         state.lobbies.lock().await.iter().find(|l| l.room_id() == room_id).unwrap().clone()
+    }
+
+    #[tokio::test]
+    async fn crown_is_given_and_passed_on() {
+        let (state, host, guest, room) = two_in_a_lobby().await;
+        let guest_seat = lobby(&state, &room).await.players().iter().find(|p| p.addr() == guest.to_string()).unwrap().seat();
+        assert!(state.give_crown(guest, 0).await.is_err(), "only the host");
+        state.give_crown(host, guest_seat).await.unwrap();
+        let l = lobby(&state, &room).await;
+        assert!(l.is_host_addr(&guest.to_string()) && !l.is_host_addr(&host.to_string()));
+        // The new host leaves: the crown comes back to the other device.
+        state.remove_from_lobby(guest, super::super::lobby::Departure::Left).await.unwrap();
+        assert!(lobby(&state, &room).await.is_host_addr(&host.to_string()));
     }
 
     #[tokio::test]

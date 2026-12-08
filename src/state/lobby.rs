@@ -470,9 +470,10 @@ impl Lobby {
     }
 
     pub fn promote_host_if_needed(&mut self) {
-        if !(matches!(self.kind, LobbyKind::QuickPlay | LobbyKind::Ranked)
-            || self.is_spectator_hosted)
-            || self.players.is_empty()
+        // Hyperfold: every lobby keeps a host. When the host's device leaves, the crown goes to
+        // the main player of the device on the lowest seat (as TowerReFall), not only in Quick
+        // Play and Ranked lobbies.
+        if self.players.is_empty()
             || self.players.iter().any(|p| p.is_host)
         {
             return;
@@ -702,6 +703,23 @@ impl Lobby {
     }
 
     /// The device (address) sitting on a seat.
+    /// Hyperfold: the host gives the crown to the main player of another device (the player on
+    /// `seat`, or that device's main player when a guest sits there).
+    pub fn give_crown(&mut self, from: &str, seat: usize) -> Result<(), String> {
+        let target = self.players.iter().find(|p| p.seat == seat).map(|p| p.addr.clone()).ok_or(format!("Nobody on seat {}", seat))?;
+        if target == from {
+            return Err("Already the host".to_string());
+        }
+        if !self.players.iter().any(|p| p.addr == target && !p.is_guest()) {
+            return Err("No main player on that device".to_string());
+        }
+        for p in self.players.iter_mut() {
+            p.is_host = p.addr == target && !p.is_guest();
+        }
+        self.host_editing = false;
+        Ok(())
+    }
+
     pub fn addr_on_seat(&self, seat: usize) -> Option<String> {
         self.players.iter().find(|p| p.seat == seat).map(|p| p.addr.clone())
     }

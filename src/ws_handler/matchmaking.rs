@@ -847,6 +847,16 @@ pub async fn handle_socket(
                             Err(err) => warn!("{} bot refused : {}", who, err),
                         }
                     }
+                    ClientMsg::GiveCrown { seat } => {
+                        match cloned_state_recv.give_crown(ip, seat).await {
+                            Ok(room_id) => {
+                                if let Err(err) = cloned_state_recv.send_lobby_update(room_id).await {
+                                    warn!("Could not send lobby update (lobby likely gone): {}", err);
+                                }
+                            }
+                            Err(err) => warn!("{} crown refused : {}", who, err),
+                        }
+                    }
                     ClientMsg::KickSeat { seat } => {
                         match cloned_state_recv.kick_seat(ip, seat).await {
                             Ok(room_ids) => {

@@ -224,6 +224,10 @@ pub enum ClientMsg {
     KickSeat {
         seat: usize,
     },
+    /// Hyperfold: the host gives the crown to the device sitting on a seat (its main player).
+    GiveCrown {
+        seat: usize,
+    },
     /// Hyperfold: the host adds a bot on a free seat. The bot is one more local player of the
     /// host's device (its inputs are sent like the host's own), named BOT.
     AddBot {
