@@ -826,6 +826,27 @@ pub async fn handle_socket(
                             Err(err) => warn!("{} seat close refused : {}", who, err),
                         }
                     }
+                    ClientMsg::AddBot { seat } => {
+                        match cloned_state_recv.set_bot(ip, seat, true).await {
+                            Ok(room_id) => {
+                                if let Err(err) = cloned_state_recv.send_lobby_update(room_id).await {
+                                    warn!("Could not send lobby update (lobby likely gone): {}", err);
+                                }
+                            }
+                            Err(err) => warn!("{} bot refused : {}", who, err),
+                        }
+                    }
+                    ClientMsg::RemoveBot { seat } => {
+                        let add = false;
+                        match cloned_state_recv.set_bot(ip, seat, add).await {
+                            Ok(room_id) => {
+                                if let Err(err) = cloned_state_recv.send_lobby_update(room_id).await {
+                                    warn!("Could not send lobby update (lobby likely gone): {}", err);
+                                }
+                            }
+                            Err(err) => warn!("{} bot refused : {}", who, err),
+                        }
+                    }
                     ClientMsg::KickSeat { seat } => {
                         match cloned_state_recv.kick_seat(ip, seat).await {
                             Ok(room_ids) => {

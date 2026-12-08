@@ -224,6 +224,15 @@ pub enum ClientMsg {
     KickSeat {
         seat: usize,
     },
+    /// Hyperfold: the host adds a bot on a free seat. The bot is one more local player of the
+    /// host's device (its inputs are sent like the host's own), named BOT.
+    AddBot {
+        seat: usize,
+    },
+    /// Hyperfold: the host removes a bot of its own device from a seat.
+    RemoveBot {
+        seat: usize,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

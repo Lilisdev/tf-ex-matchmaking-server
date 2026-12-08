@@ -60,6 +60,20 @@ impl AppState {
         Ok(room_id)
     }
 
+    /// The host adds a bot on a free seat, or removes one. Returns the lobby to update.
+    pub async fn set_bot(&self, addr: SocketAddr, seat: usize, add: bool) -> Result<String, String> {
+        let (room_id, ()) = self
+            .with_hosted_lobby(addr, |lobby| {
+                if lobby.in_game() || lobby.series_in_progress() {
+                    return Err("Lobby already started".to_string());
+                }
+                if add { lobby.add_bot(seat) } else { lobby.remove_bot(seat) }
+            })
+            .await?;
+        info!("{} {} a bot on seat {}", addr, if add { "adds" } else { "removes" }, seat);
+        Ok(room_id)
+    }
+
     /// The host sends away the device on a seat (its every local player). Returns the lobbies to
     /// update.
     pub async fn kick_seat(&self, addr: SocketAddr, seat: usize) -> Result<Vec<String>, String> {
@@ -142,6 +156,27 @@ mod tests {
         assert_eq!(seat, 2, "the guest sits past the closed seat");
         state.set_seat_closed(host, 1, false).await.unwrap();
         assert!(lobby(&state, &room).await.closed_seats().is_empty());
+    }
+
+    #[tokio::test]
+    async fn host_adds_and_removes_bots() {
+        let (state, host, guest, room) = two_in_a_lobby().await;
+        assert!(state.set_bot(guest, 2, true).await.is_err(), "only the host");
+        state.set_bot(host, 2, true).await.unwrap();
+        state.set_bot(host, 3, true).await.unwrap();
+        assert!(state.set_bot(host, 3, true).await.is_err(), "seat taken");
+        let l = lobby(&state, &room).await;
+        let bots: Vec<_> = l.players().into_iter().filter(|p| p.name() == "BOT").collect();
+        assert_eq!(bots.len(), 2);
+        assert!(bots.iter().all(|b| b.addr() == host.to_string() && b.is_guest()));
+        assert_eq!(bots.iter().map(|b| b.local_index()).collect::<Vec<_>>(), vec![1, 2]);
+        assert!(state.set_bot(host, 1, false).await.is_err(), "not a bot");
+        state.set_bot(host, 2, false).await.unwrap();
+        let l = lobby(&state, &room).await;
+        let left: Vec<_> = l.players().into_iter().filter(|p| p.name() == "BOT").collect();
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].seat(), 3);
+        assert_eq!(left[0].local_index(), 1, "renumbered");
     }
 
     #[tokio::test]

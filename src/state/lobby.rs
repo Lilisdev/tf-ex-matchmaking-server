@@ -656,6 +656,51 @@ impl Lobby {
         Ok(())
     }
 
+    /// A bot on a free open seat: one more local player of the host's device (the host plays it).
+    pub fn add_bot(&mut self, seat: usize) -> Result<(), String> {
+        if seat >= self.max_players() {
+            return Err(format!("No seat {}", seat));
+        }
+        if self.players.iter().any(|p| p.seat == seat) {
+            return Err(format!("Seat {} is taken", seat));
+        }
+        let host = self.players.iter().find(|p| p.is_host).cloned().ok_or("No host".to_string())?;
+        let next = self.players.iter().filter(|p| p.addr == host.addr).map(|p| p.local_index).max().unwrap_or(0) + 1;
+        let mut bot = Player::guest_from(&host, next);
+        bot.name = BOT_NAME.to_string();
+        bot.seat = seat;
+        self.closed_seats.retain(|s| *s != seat);
+        self.players.push(bot);
+        self.membership_changed_at = Some(Instant::now());
+        self.unready_all_but_bots();
+        Ok(())
+    }
+
+    /// Removes the host's bot on a seat; the host's other local players keep their order
+    /// (local indices 1, 2, ... again).
+    pub fn remove_bot(&mut self, seat: usize) -> Result<(), String> {
+        let host_addr = self.players.iter().find(|p| p.is_host).map(|p| p.addr.clone()).ok_or("No host".to_string())?;
+        let index = self
+            .players
+            .iter()
+            .position(|p| p.seat == seat && p.addr == host_addr && p.is_guest() && p.name == BOT_NAME)
+            .ok_or(format!("No bot on seat {}", seat))?;
+        self.players.remove(index);
+        let mut guests: Vec<&mut Player> = self.players.iter_mut().filter(|p| p.addr == host_addr && p.is_guest()).collect();
+        guests.sort_by_key(|p| p.local_index);
+        for (i, guest) in guests.into_iter().enumerate() {
+            guest.local_index = i + 1;
+        }
+        self.membership_changed_at = Some(Instant::now());
+        Ok(())
+    }
+
+    fn unready_all_but_bots(&mut self) {
+        for p in self.players.iter_mut().filter(|p| p.name != BOT_NAME) {
+            p.ready = false;
+        }
+    }
+
     /// The device (address) sitting on a seat.
     pub fn addr_on_seat(&self, seat: usize) -> Option<String> {
         self.players.iter().find(|p| p.seat == seat).map(|p| p.addr.clone())
@@ -836,6 +881,9 @@ pub struct Player {
     #[serde(default)]
     local_index: usize,
 }
+
+/// The name of a lobby bot (AddBot): its device's players know it by it.
+pub const BOT_NAME: &str = "BOT";
 
 pub fn is_valid_local_players(local_players: usize) -> bool {
     (1..=MAX_LOCAL_PLAYERS).contains(&local_players)
