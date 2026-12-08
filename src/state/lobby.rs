@@ -111,6 +111,9 @@ pub struct Lobby {
     /// Hyperfold: seats the host closed (nobody joins them; they count as taken).
     #[serde(default)]
     closed_seats: Vec<usize>,
+    /// Hyperfold: the code kept while the lobby is OFF (no code, nobody joins).
+    #[serde(skip)]
+    kept_code: Option<String>,
     #[serde(skip)]
     origin: Option<Location>,
     #[serde(skip)]
@@ -634,6 +637,48 @@ impl Lobby {
         self.host_editing = editing;
     }
 
+    /// Hyperfold: "public" (listed, joined by its code too), "private" (joined by its code only)
+    /// or "off" (nobody joins).
+    pub fn visibility(&self) -> &'static str {
+        match (self.kind, self.join_code.is_some()) {
+            (LobbyKind::Private, false) => "off",
+            (LobbyKind::Private, true) => "private",
+            _ => "public",
+        }
+    }
+
+    /// Hyperfold: sets the visibility; `fresh` gives a code when the lobby has none to restore.
+    pub fn set_visibility(&mut self, visibility: &str, fresh: impl FnOnce() -> String) -> Result<(), String> {
+        if !matches!(self.kind, LobbyKind::Standard | LobbyKind::Private) {
+            return Err("This lobby's visibility can't change".to_string());
+        }
+        match visibility {
+            "off" => {
+                if self.join_code.is_some() {
+                    self.kept_code = self.join_code.take();
+                }
+                self.kind = LobbyKind::Private;
+            }
+            "public" | "private" => {
+                if self.join_code.is_none() {
+                    self.join_code = Some(self.kept_code.take().unwrap_or_else(fresh));
+                }
+                self.kind = if visibility == "public" { LobbyKind::Standard } else { LobbyKind::Private };
+            }
+            _ => return Err(format!("Unknown visibility {}", visibility)),
+        }
+        Ok(())
+    }
+
+    /// Hyperfold: a new code (the old one stops working). Not while OFF.
+    pub fn set_join_code(&mut self, code: String) -> Result<(), String> {
+        if self.join_code.is_none() {
+            return Err("The lobby is closed".to_string());
+        }
+        self.join_code = Some(code);
+        Ok(())
+    }
+
     pub fn closed_seats(&self) -> &[usize] {
         &self.closed_seats
     }
@@ -1102,6 +1147,7 @@ impl LobbyBuilder {
             is_spectator_hosted: self.is_spectator_hosted,
             host_editing: false,
             closed_seats: vec![],
+            kept_code: None,
             origin: self.origin,
             membership_changed_at: None,
             all_ready_since: None,

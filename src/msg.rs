@@ -228,6 +228,15 @@ pub enum ClientMsg {
     GiveCrown {
         seat: usize,
     },
+    /// Hyperfold: the host makes its lobby "public", "private" or "off".
+    SetVisibility {
+        visibility: String,
+    },
+    /// Hyperfold: the host asks for a new code, or gives one (`code`, readable letters only).
+    SetJoinCode {
+        #[serde(default)]
+        code: Option<String>,
+    },
     /// Hyperfold: the host adds a bot on a free seat. The bot is one more local player of the
     /// host's device (its inputs are sent like the host's own), named BOT.
     AddBot {

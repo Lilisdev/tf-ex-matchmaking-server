@@ -847,6 +847,26 @@ pub async fn handle_socket(
                             Err(err) => warn!("{} bot refused : {}", who, err),
                         }
                     }
+                    ClientMsg::SetVisibility { visibility } => {
+                        match cloned_state_recv.set_visibility(ip, visibility).await {
+                            Ok(room_id) => {
+                                if let Err(err) = cloned_state_recv.send_lobby_update(room_id).await {
+                                    warn!("Could not send lobby update (lobby likely gone): {}", err);
+                                }
+                            }
+                            Err(err) => warn!("{} visibility refused : {}", who, err),
+                        }
+                    }
+                    ClientMsg::SetJoinCode { code } => {
+                        match cloned_state_recv.set_join_code(ip, code).await {
+                            Ok(room_id) => {
+                                if let Err(err) = cloned_state_recv.send_lobby_update(room_id).await {
+                                    warn!("Could not send lobby update (lobby likely gone): {}", err);
+                                }
+                            }
+                            Err(err) => warn!("{} code refused : {}", who, err),
+                        }
+                    }
                     ClientMsg::GiveCrown { seat } => {
                         match cloned_state_recv.give_crown(ip, seat).await {
                             Ok(room_id) => {

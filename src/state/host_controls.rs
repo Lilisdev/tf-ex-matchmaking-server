@@ -89,6 +89,56 @@ impl AppState {
         Ok(room_id)
     }
 
+    /// The host makes its lobby public, private or off. Returns the lobby to update.
+    pub async fn set_visibility(&self, addr: SocketAddr, visibility: String) -> Result<String, String> {
+        let mut lobbies = self.lobbies.lock().await;
+        let taken: std::collections::HashSet<String> = lobbies.iter().filter_map(|l| l.join_code()).collect();
+        let member = addr.to_string();
+        let lobby = lobbies
+            .iter_mut()
+            .find(|l| l.players().iter().any(|p| p.addr() == member))
+            .ok_or("Lobby not found".to_string())?;
+        if !lobby.is_host_addr(&member) {
+            return Err("Only the host can do that".to_string());
+        }
+        lobby.set_visibility(&visibility, || super::codes::generate_join_code(&taken))?;
+        info!("{} makes its lobby {}", addr, lobby.visibility());
+        Ok(lobby.room_id())
+    }
+
+    /// The host asks for a new code, or gives one. Returns the lobby to update.
+    pub async fn set_join_code(&self, addr: SocketAddr, code: Option<String>) -> Result<String, String> {
+        let mut lobbies = self.lobbies.lock().await;
+        let taken: std::collections::HashSet<String> = lobbies.iter().filter_map(|l| l.join_code()).collect();
+        let code = match code {
+            Some(code) => {
+                let code = super::codes::normalize_code(&code);
+                if !super::codes::is_valid_code(&code) {
+                    return Err("Codes use 5 letters or digits, without I, O, 0 or 1".to_string());
+                }
+                if taken.contains(&code) {
+                    return Err("That code is taken".to_string());
+                }
+                code
+            }
+            None => super::codes::generate_join_code(&taken),
+        };
+        let member = addr.to_string();
+        let lobby = lobbies
+            .iter_mut()
+            .find(|l| l.players().iter().any(|p| p.addr() == member))
+            .ok_or("Lobby not found".to_string())?;
+        if !lobby.is_host_addr(&member) {
+            return Err("Only the host can do that".to_string());
+        }
+        if !matches!(lobby.kind(), LobbyKind::Standard | LobbyKind::Private) {
+            return Err("This lobby has no code".to_string());
+        }
+        lobby.set_join_code(code)?;
+        info!("{} gives its lobby a new code", addr);
+        Ok(lobby.room_id())
+    }
+
     /// The host sends away the device on a seat (its every local player). Returns the lobbies to
     /// update.
     pub async fn kick_seat(&self, addr: SocketAddr, seat: usize) -> Result<Vec<String>, String> {

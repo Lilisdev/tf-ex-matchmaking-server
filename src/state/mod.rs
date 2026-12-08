@@ -510,7 +510,7 @@ impl AppState {
         lobby.update_seed(rand::thread_rng().gen_range(0..100000));
 
         let join_code = match lobby.kind() {
-            LobbyKind::Private => {
+            LobbyKind::Private | LobbyKind::Standard => {
                 let taken: HashSet<String> = lobbies.iter().filter_map(|l| l.join_code()).collect();
 
                 Some(codes::generate_join_code(&taken))
@@ -1329,14 +1329,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn standard_lobby_stays_listed_without_code() {
+    async fn standard_lobby_stays_listed_with_code() {
         let host = test_addr(1);
         let state = state_with_clients(&[host]).await;
 
         let mut payload = lobby_payload(LobbyKind::Standard, "room-1");
         let created = state.add_lobby(&mut payload, host, 1).await.unwrap();
 
-        assert!(created.join_code().is_none());
+        // Hyperfold: a public lobby has a code too (shown in clear), and stays listed.
+        assert!(created.join_code().is_some());
         assert_eq!(state.get_lobbies(host).await.len(), 1);
     }
 
@@ -1513,5 +1514,32 @@ mod tests {
             .handle_match_report(joiner, 0, None, None, None, None, None)
             .await;
         assert!(state.match_reports.lock().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn visibility_and_code_change() {
+        let host = test_addr(1);
+        let joiner = test_addr(2);
+        let state = state_with_clients(&[host, joiner]).await;
+        let mut payload = lobby_payload(LobbyKind::Standard, "room-1");
+        let created = state.add_lobby(&mut payload, host, 1).await.unwrap();
+        let first = created.join_code().unwrap();
+
+        state.set_visibility(host, "private".to_string()).await.unwrap();
+        assert!(state.get_lobbies(host).await.is_empty());
+        state.set_visibility(host, "off".to_string()).await.unwrap();
+        let err = state.join_private(first.clone(), joiner, "guest".to_string(), true, 1).await.unwrap_err();
+        assert_eq!(err, "Invalid or expired code");
+        assert!(state.set_join_code(host, None).await.is_err());
+        state.set_visibility(host, "private".to_string()).await.unwrap();
+        let back = state.lobbies.lock().await[0].join_code().unwrap();
+        assert_eq!(back, first);
+
+        assert!(state.set_join_code(host, Some("AB1CD".to_string())).await.is_err());
+        state.set_join_code(host, Some("hf2ab".to_string())).await.unwrap();
+        assert_eq!(state.lobbies.lock().await[0].join_code().unwrap(), "HF2AB");
+        state.set_join_code(host, None).await.unwrap();
+        assert_ne!(state.lobbies.lock().await[0].join_code().unwrap(), "HF2AB");
+        assert!(state.set_visibility(joiner, "public".to_string()).await.is_err());
     }
 }

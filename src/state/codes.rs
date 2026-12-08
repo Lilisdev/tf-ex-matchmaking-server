@@ -20,6 +20,11 @@ pub fn generate_join_code(taken: &HashSet<String>) -> String {
     }
 }
 
+/// Hyperfold: a code a player typed is valid when it uses only the readable letters.
+pub fn is_valid_code(code: &str) -> bool {
+    code.len() == CODE_LEN && code.bytes().all(|b| CODE_CHARSET.contains(&b))
+}
+
 pub fn normalize_code(code: &str) -> String {
     code.trim().to_uppercase()
 }
