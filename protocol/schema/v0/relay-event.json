@@ -32,8 +32,17 @@
       "type": "object",
       "properties": {
         "UdpConfirmed": {
-          "type": "object",
-          "properties": {}
+          "anyOf": [
+            {
+              "type": "object",
+              "maxProperties": 0
+            },
+            {
+              "type": "array",
+              "maxItems": 0
+            }
+          ],
+          "description": "A message without fields: {} (Rust serde, and the KeepAlive TF.EX echoes) or [] (TF.EX's MessagePack->JSON of an empty DataContract)."
         }
       },
       "required": [
@@ -91,8 +100,17 @@
       "type": "object",
       "properties": {
         "SpectatorsFull": {
-          "type": "object",
-          "properties": {}
+          "anyOf": [
+            {
+              "type": "object",
+              "maxProperties": 0
+            },
+            {
+              "type": "array",
+              "maxItems": 0
+            }
+          ],
+          "description": "A message without fields: {} (Rust serde, and the KeepAlive TF.EX echoes) or [] (TF.EX's MessagePack->JSON of an empty DataContract)."
         }
       },
       "required": [

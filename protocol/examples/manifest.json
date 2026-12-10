@@ -6,8 +6,9 @@
       "message": "KeepAlive",
       "direction": "client",
       "version": "v0",
-      "tfex": "KeepAliveMessage",
-      "rust": "client"
+      "tfex": null,
+      "rust": "client",
+      "note": "TF.EX echoes the server's KeepAlive frame unchanged (MatchmakingService.cs:696-700), so it is {} and not []."
     },
     {
       "file": "v0/client/Identify.json",
@@ -368,7 +369,8 @@
       "direction": "server",
       "version": "v0",
       "rust": "server",
-      "tfex": "KeepAliveMessage"
+      "tfex": null,
+      "tfex_tag_only": true
     },
     {
       "file": "v0/server/UpdateRequired.json",
@@ -525,7 +527,8 @@
       "direction": "server",
       "version": "v0",
       "rust": "server",
-      "tfex": "Server.RematchLobbyMessage"
+      "tfex": null,
+      "tfex_tag_only": true
     },
     {
       "file": "v0/server/ArcherSelectLobby.json",

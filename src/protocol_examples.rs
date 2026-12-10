@@ -1,8 +1,10 @@
 //! Conformance test over the shared TF.Net protocol examples (`protocol/examples`, the same
 //! folder as in the TF.EX fork). Every example listed in `manifest.json` goes through the
 //! server's own serde types:
-//! - client examples deserialize into `ClientMsg` (or must not, for messages this server does
-//!   not know: they are logged and ignored, `ws_handler/matchmaking.rs`);
+//! - client examples deserialize into `ClientMsg` from the frame's bytes, as the server reads
+//!   them (`serde_json::from_slice`; `from_value` would refuse TF.EX's `[]` for a message without
+//!   fields), or must not, for messages this server does not know (logged and ignored,
+//!   `ws_handler/matchmaking.rs`);
 //! - server examples deserialize into `ServerMsg` and serialize back to the same JSON;
 //! - signaling, relay events and relay UDP datagrams go through matchbox_protocol, `ConnectionEvent`
 //!   and `relay::wire`.
@@ -67,7 +69,9 @@ fn client_examples_deserialize_into_client_msg() {
 
     for entry in manifest() {
         let (file, rust, value) = example(&entry);
-        let parsed = serde_json::from_value::<ClientMsg>(value.clone());
+        // As the server reads a frame: axum-typed-websockets' JsonCodec, serde_json::from_slice.
+        let frame = serde_json::to_vec(&value).unwrap();
+        let parsed = serde_json::from_slice::<ClientMsg>(&frame);
 
         match rust.as_str() {
             "client" => {
