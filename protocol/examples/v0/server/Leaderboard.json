@@ -1,0 +1,30 @@
+{
+  "Leaderboard": {
+    "entries": [
+      {
+        "rank": 1,
+        "name": "LILI",
+        "rating": 1612,
+        "matches": 14,
+        "provisional": false
+      }
+    ],
+    "own": {
+      "rank": 1,
+      "name": "LILI",
+      "rating": 1612,
+      "matches": 14,
+      "provisional": false
+    },
+    "around": [
+      {
+        "rank": 1,
+        "name": "LILI",
+        "rating": 1612,
+        "matches": 14,
+        "provisional": false
+      }
+    ],
+    "total": 1
+  }
+}

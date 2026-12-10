@@ -1,0 +1,8 @@
+{
+  "Signal": {
+    "receiver": "a3d2e1f0-1234-4abc-8def-0123456789ab",
+    "data": {
+      "IceCandidate": "{\"candidate\":\"candidate:1 1 udp 2122260223 192.0.2.4 54400 typ host\",\"sdpMid\":\"0\",\"sdpMLineIndex\":0}"
+    }
+  }
+}

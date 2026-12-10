@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tfnet.invalid/schema/v0/relay-udp.json",
+  "title": "Test-vector form of a binary relay UDP datagram (src/relay/wire.rs). hex = the exact bytes.",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "UdpDatagram": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "hello",
+                "game-upstream",
+                "game-downstream"
+              ]
+            },
+            "hex": {
+              "type": "string",
+              "pattern": "^([0-9a-f]{2})+$"
+            },
+            "token": {
+              "type": "integer"
+            },
+            "dst": {
+              "type": "integer"
+            },
+            "src": {
+              "type": "integer"
+            },
+            "payload_hex": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "hex"
+          ]
+        }
+      },
+      "required": [
+        "UdpDatagram"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}

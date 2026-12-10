@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::state::lobby::{GameData, Lobby, Mod, Player};
 
 #[derive(Debug, Serialize, Clone)]
+#[cfg_attr(test, derive(Deserialize))]
 pub enum ServerMsg {
     KeepAlive {},
     GetLobbiesResponse {
@@ -266,6 +267,7 @@ pub struct SeatStats {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(Deserialize))]
 pub struct LeaderboardEntry {
     pub rank: u32,
     pub name: String,
@@ -284,6 +286,7 @@ pub struct LeaderboardView {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(Deserialize))]
 pub struct PlayerProfile {
     pub rank: Option<u32>,
     pub rating: Option<i32>,
@@ -299,12 +302,14 @@ pub struct PlayerProfile {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(Deserialize))]
 pub struct StatTotal {
     pub total: f64,
     pub best: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(Deserialize))]
 pub struct ArcherPlays {
     pub archer: i32,
     pub archer_alt: i32,
@@ -314,6 +319,7 @@ pub struct ArcherPlays {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(Deserialize))]
 pub struct TowerPlays {
     pub map_id: i32,
     pub games: i64,
@@ -321,12 +327,14 @@ pub struct TowerPlays {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(Deserialize))]
 pub struct AwardCount {
     pub award: i32,
     pub count: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(Deserialize))]
 pub struct MonthSummary {
     pub month: i32,
     pub games: i64,
@@ -337,6 +345,7 @@ pub struct MonthSummary {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(Deserialize))]
 pub struct PlayerHistory {
     pub name: String,
     pub games: i64,

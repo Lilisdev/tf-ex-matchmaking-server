@@ -1,0 +1,21 @@
+{
+  "Tfn": {
+    "v": 1,
+    "type": "Agreement",
+    "match_index": 3,
+    "epoch": 0,
+    "seq": 1,
+    "payload": {
+      "hash": "sha256:9d4c6b01",
+      "parts": {
+        "net": "sha256:0a1b",
+        "state_schema": "sha256:1b9e77f0",
+        "mods": "sha256:3c4d",
+        "dlls": "sha256:5e0f9a21",
+        "content": "sha256:c0a1e2d3",
+        "rng": "sha256:6f70",
+        "platform": "any"
+      }
+    }
+  }
+}

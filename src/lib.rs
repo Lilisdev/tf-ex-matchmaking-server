@@ -17,6 +17,9 @@ pub mod time;
 pub mod version;
 pub mod ws_handler;
 
+#[cfg(test)]
+mod protocol_examples;
+
 pub use metrics;
 
 use axum::{

@@ -1,0 +1,77 @@
+{
+  "JoinLobbyResponse": {
+    "success": true,
+    "message": "",
+    "room_peer_id": "a3d2e1f0-1234-4abc-8def-0123456789ab",
+    "lobby": {
+      "Name": "LILI",
+      "RoomId": "room-7f3a",
+      "MaxPlayers": 2,
+      "Players": [
+        {
+          "Name": "LILI",
+          "ArcherIndex": 0,
+          "ArcherAltIndex": 0,
+          "Ready": false,
+          "RoomPeerId": "6f1c2c0e-0b5f-4d0c-9a3e-1b2c3d4e5f60",
+          "IsHost": true,
+          "Seat": 0,
+          "Team": -1,
+          "CustomArcherId": "",
+          "ArcherMods": [],
+          "StartsWithoutHat": null,
+          "CustomVariants": [],
+          "UseInstantReplay": false,
+          "HaveModifiedGameFiles": false,
+          "Platform": "Linux",
+          "InputDelay": 3,
+          "LocalIndex": 0
+        },
+        {
+          "Name": "BOB",
+          "ArcherIndex": 1,
+          "ArcherAltIndex": 0,
+          "Ready": false,
+          "RoomPeerId": "a3d2e1f0-1234-4abc-8def-0123456789ab",
+          "IsHost": false,
+          "Seat": 1,
+          "Team": -1,
+          "CustomArcherId": "",
+          "ArcherMods": [],
+          "StartsWithoutHat": null,
+          "CustomVariants": [],
+          "UseInstantReplay": false,
+          "HaveModifiedGameFiles": false,
+          "Platform": "Linux",
+          "InputDelay": 3,
+          "LocalIndex": 0
+        }
+      ],
+      "Spectators": [],
+      "GameData": {
+        "MapId": 3,
+        "Mode": 3,
+        "MatchLength": 1,
+        "Variants": [
+          "NoTreasure"
+        ],
+        "Seed": 1234,
+        "BestOf": 0
+      },
+      "EndGameChoice": null,
+      "InGame": false,
+      "MatchPlayers": [],
+      "Mods": [],
+      "Kind": "Standard",
+      "JoinCode": null,
+      "Series": null,
+      "RankedSeats": [],
+      "RelayedPairs": [],
+      "IsCheckingConnections": false,
+      "IsReportEnabled": false,
+      "IsSpectatorHosted": false,
+      "HostEditing": false,
+      "ClosedSeats": []
+    }
+  }
+}

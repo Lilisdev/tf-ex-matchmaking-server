@@ -1,0 +1,25 @@
+{
+  "UpdateLobbySettings": {
+    "max_players": 4,
+    "game_data": {
+      "MapId": 3,
+      "Mode": 3,
+      "MatchLength": 1,
+      "Variants": [
+        "NoTreasure"
+      ],
+      "Seed": 1234,
+      "BestOf": 3
+    },
+    "mods": [
+      {
+        "Name": "Hyperfold.Netplay",
+        "Data": {
+          "Ticks": "-1",
+          "Forecast": "-1",
+          "Delay": "-1"
+        }
+      }
+    ]
+  }
+}

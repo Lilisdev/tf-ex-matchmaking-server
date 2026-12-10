@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tfnet.invalid/schema/v0/signaling-request.json",
+  "title": "matchbox_protocol 0.15 PeerRequest<serde_json::Value> on /room/:room_id?peer=<uuid> and /ping_measurement/:room_id?peer=<uuid>",
+  "$defs": {
+    "SignalData": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "Offer": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "Offer"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "Answer": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "Answer"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "IceCandidate": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "IceCandidate"
+          ],
+          "additionalProperties": false
+        }
+      ],
+      "description": "Opaque to the server (serde_json::Value). Shape used by matchbox_socket and matchbox.js."
+    }
+  },
+  "oneOf": [
+    {
+      "const": "KeepAlive"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "Signal": {
+          "type": "object",
+          "properties": {
+            "receiver": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "data": {
+              "$ref": "#/$defs/SignalData"
+            }
+          },
+          "required": [
+            "receiver",
+            "data"
+          ]
+        }
+      },
+      "required": [
+        "Signal"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}

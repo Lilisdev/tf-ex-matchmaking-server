@@ -1,0 +1,25 @@
+{
+  "PlayerProfile": {
+    "rank": null,
+    "profile": {
+      "rank": null,
+      "rating": 1500,
+      "series": null,
+      "provisional": true,
+      "matches": 0,
+      "name": "LILI",
+      "games": 0,
+      "wins": 0,
+      "kills": 0,
+      "deaths": 0,
+      "seconds": 0.0,
+      "months": [],
+      "ranked_months": [],
+      "casual_months": [],
+      "archers": [],
+      "best_towers": [],
+      "awards": [],
+      "stats": {}
+    }
+  }
+}

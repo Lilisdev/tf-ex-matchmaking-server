@@ -1,0 +1,8 @@
+{
+  "JoinLobby": {
+    "room_id": "room-7f3a",
+    "name": "BOB",
+    "is_player": true,
+    "local_players": 1
+  }
+}

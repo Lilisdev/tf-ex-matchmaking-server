@@ -1,0 +1,528 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tfnet.invalid/schema/v0/lobby.json",
+  "title": "Lobby and its children (PascalCase). Rust: src/state/lobby.rs; TF.EX: Models/WebSocket/Lobby.cs",
+  "$defs": {
+    "Player": {
+      "type": "object",
+      "properties": {
+        "Name": {
+          "type": "string"
+        },
+        "ArcherIndex": {
+          "type": "integer"
+        },
+        "ArcherAltIndex": {
+          "type": "integer"
+        },
+        "Ready": {
+          "type": "boolean"
+        },
+        "RoomPeerId": {
+          "type": "string"
+        },
+        "IsHost": {
+          "type": "boolean"
+        },
+        "Seat": {
+          "type": "integer"
+        },
+        "Team": {
+          "type": "integer"
+        },
+        "CustomArcherId": {
+          "type": "string"
+        },
+        "ArcherMods": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "StartsWithoutHat": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "CustomVariants": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "UseInstantReplay": {
+          "type": "boolean"
+        },
+        "HaveModifiedGameFiles": {
+          "type": "boolean"
+        },
+        "Platform": {
+          "type": "string"
+        },
+        "InputDelay": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "LocalIndex": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "Name",
+        "ArcherIndex",
+        "ArcherAltIndex",
+        "Ready",
+        "RoomPeerId",
+        "IsHost"
+      ]
+    },
+    "GameData": {
+      "type": "object",
+      "properties": {
+        "MapId": {
+          "type": "integer"
+        },
+        "Mode": {
+          "type": "integer"
+        },
+        "MatchLength": {
+          "type": "integer"
+        },
+        "Variants": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "Seed": {
+          "type": "integer"
+        },
+        "BestOf": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "MapId",
+        "Mode",
+        "MatchLength",
+        "Variants",
+        "Seed"
+      ]
+    },
+    "CustomMod": {
+      "type": "object",
+      "properties": {
+        "Name": {
+          "type": "string"
+        },
+        "Data": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "Name",
+        "Data"
+      ],
+      "description": "v0 lobby mod entry. Data.Version = mod version. Hyperfold.Netplay carries Ticks/Forecast/Delay; Teuria.WiderSet carries IsWide."
+    },
+    "EndGameVote": {
+      "type": "object",
+      "properties": {
+        "RoomPeerId": {
+          "type": "string"
+        },
+        "Choice": {
+          "enum": [
+            "Rematch",
+            "Archer",
+            "Continue"
+          ]
+        }
+      },
+      "required": [
+        "Choice"
+      ]
+    },
+    "RankedSeat": {
+      "type": "object",
+      "properties": {
+        "Seat": {
+          "type": "integer"
+        },
+        "Rating": {
+          "type": "integer"
+        },
+        "Provisional": {
+          "type": "boolean"
+        },
+        "Delta": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "Bot": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "Seat",
+        "Rating",
+        "Provisional",
+        "Delta"
+      ]
+    },
+    "SeriesGame": {
+      "type": "object",
+      "properties": {
+        "MapId": {
+          "type": "integer"
+        },
+        "WinnerSide": {
+          "type": "integer"
+        },
+        "Scores": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        }
+      },
+      "required": [
+        "MapId",
+        "WinnerSide",
+        "Scores"
+      ]
+    },
+    "SeriesPick": {
+      "type": "object",
+      "properties": {
+        "Seat": {
+          "type": "integer"
+        },
+        "MapId": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "Seat",
+        "MapId"
+      ]
+    },
+    "Series": {
+      "type": "object",
+      "properties": {
+        "BestOf": {
+          "type": "integer"
+        },
+        "Sides": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          }
+        },
+        "Games": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SeriesGame"
+          }
+        },
+        "Status": {
+          "enum": [
+            "InProgress",
+            "Finished",
+            "Aborted"
+          ]
+        },
+        "WinnerSide": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "PickerSide": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "NextMapId": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "AbortReason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "AwaitingResult": {
+          "type": "boolean"
+        },
+        "Picks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SeriesPick"
+          }
+        },
+        "ForfeitSide": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "BestOf",
+        "Sides",
+        "Games",
+        "Status",
+        "WinnerSide",
+        "PickerSide",
+        "NextMapId",
+        "AbortReason",
+        "AwaitingResult"
+      ]
+    },
+    "Lobby": {
+      "type": "object",
+      "properties": {
+        "Name": {
+          "type": "string"
+        },
+        "RoomId": {
+          "type": "string"
+        },
+        "MaxPlayers": {
+          "type": "integer"
+        },
+        "Players": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Player"
+          }
+        },
+        "Spectators": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Player"
+          }
+        },
+        "GameData": {
+          "$ref": "#/$defs/GameData"
+        },
+        "EndGameChoice": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/EndGameVote"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "InGame": {
+          "type": "boolean"
+        },
+        "MatchPlayers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Player"
+          }
+        },
+        "Mods": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CustomMod"
+          }
+        },
+        "Kind": {
+          "enum": [
+            "Standard",
+            "QuickPlay",
+            "Private",
+            "Ranked"
+          ]
+        },
+        "JoinCode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "Series": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Series"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "RankedSeats": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RankedSeat"
+          }
+        },
+        "RelayedPairs": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          }
+        },
+        "IsCheckingConnections": {
+          "type": "boolean"
+        },
+        "IsReportEnabled": {
+          "type": "boolean"
+        },
+        "IsSpectatorHosted": {
+          "type": "boolean"
+        },
+        "HostEditing": {
+          "type": "boolean"
+        },
+        "ClosedSeats": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "MissingVariants": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "Name",
+        "RoomId",
+        "Players",
+        "Spectators",
+        "GameData",
+        "EndGameChoice",
+        "Mods"
+      ],
+      "description": "JoinCode: server sends null when none, TF.EX sends \"\". EndGameChoice: server sends null before a match, TF.EX sends []. MissingVariants: TF.EX only (client-side)."
+    },
+    "SkinChunk": {
+      "type": "object",
+      "properties": {
+        "bundle_id": {
+          "type": "string"
+        },
+        "custom_archer_id": {
+          "type": "string"
+        },
+        "chunk_index": {
+          "type": "integer"
+        },
+        "chunk_count": {
+          "type": "integer"
+        },
+        "data": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "bundle_id",
+        "custom_archer_id",
+        "chunk_index",
+        "chunk_count",
+        "data"
+      ]
+    },
+    "SeatStats": {
+      "type": "object",
+      "properties": {
+        "seat": {
+          "type": "integer"
+        },
+        "archer": {
+          "type": "integer"
+        },
+        "archer_alt": {
+          "type": "integer"
+        },
+        "custom_archer_id": {
+          "type": "string"
+        },
+        "awards": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "raw_stats": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number"
+          }
+        }
+      },
+      "required": [
+        "seat",
+        "archer",
+        "archer_alt"
+      ]
+    }
+  }
+}

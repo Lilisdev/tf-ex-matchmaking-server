@@ -1,0 +1,977 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tfnet.invalid/schema/v0/server.json",
+  "title": "v0 server -> client messages on /ws",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/KeepAlive"
+    },
+    {
+      "$ref": "#/$defs/UpdateRequired"
+    },
+    {
+      "$ref": "#/$defs/Notice"
+    },
+    {
+      "$ref": "#/$defs/GetLobbiesResponse"
+    },
+    {
+      "$ref": "#/$defs/CreateLobbyResponse"
+    },
+    {
+      "$ref": "#/$defs/JoinLobbyResponse"
+    },
+    {
+      "$ref": "#/$defs/PrivateJoinResult"
+    },
+    {
+      "$ref": "#/$defs/LobbyUpdate"
+    },
+    {
+      "$ref": "#/$defs/LeaveLobbyResponse"
+    },
+    {
+      "$ref": "#/$defs/RematchLobby"
+    },
+    {
+      "$ref": "#/$defs/ArcherSelectLobby"
+    },
+    {
+      "$ref": "#/$defs/SeriesLobby"
+    },
+    {
+      "$ref": "#/$defs/StartLobby"
+    },
+    {
+      "$ref": "#/$defs/QuickPlayStatus"
+    },
+    {
+      "$ref": "#/$defs/QuickPlayMatchFound"
+    },
+    {
+      "$ref": "#/$defs/RankedStatus"
+    },
+    {
+      "$ref": "#/$defs/RankedMatchFound"
+    },
+    {
+      "$ref": "#/$defs/RankedReady"
+    },
+    {
+      "$ref": "#/$defs/RankedConfirm"
+    },
+    {
+      "$ref": "#/$defs/RankedNoContestOffered"
+    },
+    {
+      "$ref": "#/$defs/SpectatorJoined"
+    },
+    {
+      "$ref": "#/$defs/SkinChunk"
+    },
+    {
+      "$ref": "#/$defs/KickedFromLobby"
+    },
+    {
+      "$ref": "#/$defs/Leaderboard"
+    },
+    {
+      "$ref": "#/$defs/PlayerProfile"
+    }
+  ],
+  "$defs": {
+    "KeepAlive": {
+      "type": "object",
+      "properties": {
+        "KeepAlive": {
+          "type": "object",
+          "properties": {}
+        }
+      },
+      "required": [
+        "KeepAlive"
+      ],
+      "additionalProperties": false
+    },
+    "UpdateRequired": {
+      "type": "object",
+      "properties": {
+        "UpdateRequired": {
+          "type": "object",
+          "properties": {
+            "version": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "version"
+          ]
+        }
+      },
+      "required": [
+        "UpdateRequired"
+      ],
+      "additionalProperties": false
+    },
+    "Notice": {
+      "type": "object",
+      "properties": {
+        "Notice": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "text"
+          ]
+        }
+      },
+      "required": [
+        "Notice"
+      ],
+      "additionalProperties": false
+    },
+    "GetLobbiesResponse": {
+      "type": "object",
+      "properties": {
+        "GetLobbiesResponse": {
+          "type": "object",
+          "properties": {
+            "lobbies": {
+              "type": "array",
+              "items": {
+                "$ref": "lobby.json#/$defs/Lobby"
+              }
+            }
+          },
+          "required": [
+            "lobbies"
+          ]
+        }
+      },
+      "required": [
+        "GetLobbiesResponse"
+      ],
+      "additionalProperties": false
+    },
+    "CreateLobbyResponse": {
+      "type": "object",
+      "properties": {
+        "CreateLobbyResponse": {
+          "type": "object",
+          "properties": {
+            "success": {
+              "type": "boolean"
+            },
+            "message": {
+              "type": "string"
+            },
+            "lobby": {
+              "anyOf": [
+                {
+                  "$ref": "lobby.json#/$defs/Lobby"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "success",
+            "message",
+            "lobby"
+          ]
+        }
+      },
+      "required": [
+        "CreateLobbyResponse"
+      ],
+      "additionalProperties": false
+    },
+    "JoinLobbyResponse": {
+      "type": "object",
+      "properties": {
+        "JoinLobbyResponse": {
+          "type": "object",
+          "properties": {
+            "success": {
+              "type": "boolean"
+            },
+            "message": {
+              "type": "string"
+            },
+            "room_peer_id": {
+              "type": "string"
+            },
+            "lobby": {
+              "anyOf": [
+                {
+                  "$ref": "lobby.json#/$defs/Lobby"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "success",
+            "message",
+            "room_peer_id",
+            "lobby"
+          ]
+        }
+      },
+      "required": [
+        "JoinLobbyResponse"
+      ],
+      "additionalProperties": false
+    },
+    "PrivateJoinResult": {
+      "type": "object",
+      "properties": {
+        "PrivateJoinResult": {
+          "type": "object",
+          "properties": {
+            "success": {
+              "type": "boolean"
+            },
+            "message": {
+              "type": "string"
+            },
+            "room_peer_id": {
+              "type": "string"
+            },
+            "lobby": {
+              "anyOf": [
+                {
+                  "$ref": "lobby.json#/$defs/Lobby"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "success",
+            "message",
+            "room_peer_id",
+            "lobby"
+          ]
+        }
+      },
+      "required": [
+        "PrivateJoinResult"
+      ],
+      "additionalProperties": false
+    },
+    "LobbyUpdate": {
+      "type": "object",
+      "properties": {
+        "LobbyUpdate": {
+          "type": "object",
+          "properties": {
+            "lobby": {
+              "$ref": "lobby.json#/$defs/Lobby"
+            }
+          },
+          "required": [
+            "lobby"
+          ]
+        }
+      },
+      "required": [
+        "LobbyUpdate"
+      ],
+      "additionalProperties": false
+    },
+    "LeaveLobbyResponse": {
+      "type": "object",
+      "properties": {
+        "LeaveLobbyResponse": {
+          "type": "object",
+          "properties": {
+            "success": {
+              "type": "boolean"
+            },
+            "message": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "success",
+            "message"
+          ]
+        }
+      },
+      "required": [
+        "LeaveLobbyResponse"
+      ],
+      "additionalProperties": false
+    },
+    "RematchLobby": {
+      "type": "object",
+      "properties": {
+        "RematchLobby": {
+          "type": "object",
+          "properties": {}
+        }
+      },
+      "required": [
+        "RematchLobby"
+      ],
+      "additionalProperties": false
+    },
+    "ArcherSelectLobby": {
+      "type": "object",
+      "properties": {
+        "ArcherSelectLobby": {
+          "type": "object",
+          "properties": {}
+        }
+      },
+      "required": [
+        "ArcherSelectLobby"
+      ],
+      "additionalProperties": false
+    },
+    "SeriesLobby": {
+      "type": "object",
+      "properties": {
+        "SeriesLobby": {
+          "type": "object",
+          "properties": {}
+        }
+      },
+      "required": [
+        "SeriesLobby"
+      ],
+      "additionalProperties": false
+    },
+    "StartLobby": {
+      "type": "object",
+      "properties": {
+        "StartLobby": {
+          "type": "object",
+          "properties": {
+            "agreement": {
+              "$ref": "../v1/agreement.json"
+            }
+          }
+        }
+      },
+      "required": [
+        "StartLobby"
+      ],
+      "additionalProperties": false,
+      "description": "v0: empty. v1 (agreement feature): carries the SessionAgreement; TF.EX reads only the tag."
+    },
+    "QuickPlayStatus": {
+      "type": "object",
+      "properties": {
+        "QuickPlayStatus": {
+          "type": "object",
+          "properties": {
+            "queued": {
+              "type": "boolean"
+            },
+            "searching_standard": {
+              "type": "integer"
+            },
+            "searching_wide": {
+              "type": "integer"
+            },
+            "message": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "queued",
+            "searching_standard",
+            "searching_wide",
+            "message"
+          ]
+        }
+      },
+      "required": [
+        "QuickPlayStatus"
+      ],
+      "additionalProperties": false
+    },
+    "QuickPlayMatchFound": {
+      "type": "object",
+      "properties": {
+        "QuickPlayMatchFound": {
+          "type": "object",
+          "properties": {
+            "lobby": {
+              "$ref": "lobby.json#/$defs/Lobby"
+            },
+            "room_peer_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "lobby",
+            "room_peer_id"
+          ]
+        }
+      },
+      "required": [
+        "QuickPlayMatchFound"
+      ],
+      "additionalProperties": false
+    },
+    "RankedStatus": {
+      "type": "object",
+      "properties": {
+        "RankedStatus": {
+          "type": "object",
+          "properties": {
+            "queued": {
+              "type": "boolean"
+            },
+            "searching_standard": {
+              "type": "integer"
+            },
+            "searching_wide": {
+              "type": "integer"
+            },
+            "message": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "queued",
+            "searching_standard",
+            "searching_wide",
+            "message"
+          ]
+        }
+      },
+      "required": [
+        "RankedStatus"
+      ],
+      "additionalProperties": false
+    },
+    "RankedMatchFound": {
+      "type": "object",
+      "properties": {
+        "RankedMatchFound": {
+          "type": "object",
+          "properties": {
+            "lobby": {
+              "$ref": "lobby.json#/$defs/Lobby"
+            },
+            "room_peer_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "lobby",
+            "room_peer_id"
+          ]
+        }
+      },
+      "required": [
+        "RankedMatchFound"
+      ],
+      "additionalProperties": false
+    },
+    "RankedReady": {
+      "type": "object",
+      "properties": {
+        "RankedReady": {
+          "type": "object",
+          "properties": {}
+        }
+      },
+      "required": [
+        "RankedReady"
+      ],
+      "additionalProperties": false
+    },
+    "RankedConfirm": {
+      "type": "object",
+      "properties": {
+        "RankedConfirm": {
+          "type": "object",
+          "properties": {
+            "seconds": {
+              "type": "integer"
+            },
+            "is_decline_free": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "seconds",
+            "is_decline_free"
+          ]
+        }
+      },
+      "required": [
+        "RankedConfirm"
+      ],
+      "additionalProperties": false,
+      "description": "Official server only."
+    },
+    "RankedNoContestOffered": {
+      "type": "object",
+      "properties": {
+        "RankedNoContestOffered": {
+          "type": "object",
+          "properties": {
+            "seconds": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "seconds"
+          ]
+        }
+      },
+      "required": [
+        "RankedNoContestOffered"
+      ],
+      "additionalProperties": false,
+      "description": "Official server only."
+    },
+    "SpectatorJoined": {
+      "type": "object",
+      "properties": {
+        "SpectatorJoined": {
+          "type": "object",
+          "properties": {
+            "room_peer_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "room_peer_id"
+          ]
+        }
+      },
+      "required": [
+        "SpectatorJoined"
+      ],
+      "additionalProperties": false
+    },
+    "SkinChunk": {
+      "type": "object",
+      "properties": {
+        "SkinChunk": {
+          "type": "object",
+          "properties": {
+            "chunk": {
+              "$ref": "lobby.json#/$defs/SkinChunk"
+            },
+            "from": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "chunk",
+            "from"
+          ]
+        }
+      },
+      "required": [
+        "SkinChunk"
+      ],
+      "additionalProperties": false
+    },
+    "KickedFromLobby": {
+      "type": "object",
+      "properties": {
+        "KickedFromLobby": {
+          "type": "object",
+          "properties": {
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "reason"
+          ]
+        }
+      },
+      "required": [
+        "KickedFromLobby"
+      ],
+      "additionalProperties": false
+    },
+    "Leaderboard": {
+      "type": "object",
+      "properties": {
+        "Leaderboard": {
+          "type": "object",
+          "properties": {
+            "entries": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/LeaderboardEntry"
+              }
+            },
+            "own": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/LeaderboardEntry"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "around": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/LeaderboardEntry"
+              }
+            },
+            "total": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "entries",
+            "own",
+            "around",
+            "total"
+          ]
+        }
+      },
+      "required": [
+        "Leaderboard"
+      ],
+      "additionalProperties": false
+    },
+    "PlayerProfile": {
+      "type": "object",
+      "properties": {
+        "PlayerProfile": {
+          "type": "object",
+          "properties": {
+            "rank": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "profile": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Profile"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "rank",
+            "profile"
+          ]
+        }
+      },
+      "required": [
+        "PlayerProfile"
+      ],
+      "additionalProperties": false
+    },
+    "LeaderboardEntry": {
+      "type": "object",
+      "properties": {
+        "rank": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "rating": {
+          "type": "integer"
+        },
+        "matches": {
+          "type": "integer"
+        },
+        "provisional": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "rank",
+        "name",
+        "rating",
+        "matches"
+      ]
+    },
+    "Profile": {
+      "type": "object",
+      "properties": {
+        "rank": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rating": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "series": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "provisional": {
+          "type": "boolean"
+        },
+        "matches": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "games": {
+          "type": "integer"
+        },
+        "wins": {
+          "type": "integer"
+        },
+        "kills": {
+          "type": "integer"
+        },
+        "deaths": {
+          "type": "integer"
+        },
+        "seconds": {
+          "type": "number"
+        },
+        "months": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "month": {
+                "type": "integer"
+              },
+              "games": {
+                "type": "integer"
+              },
+              "wins": {
+                "type": "integer"
+              },
+              "kills": {
+                "type": "integer"
+              },
+              "deaths": {
+                "type": "integer"
+              },
+              "seconds": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "month",
+              "games",
+              "wins",
+              "kills",
+              "deaths",
+              "seconds"
+            ]
+          }
+        },
+        "ranked_months": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "month": {
+                "type": "integer"
+              },
+              "games": {
+                "type": "integer"
+              },
+              "wins": {
+                "type": "integer"
+              },
+              "kills": {
+                "type": "integer"
+              },
+              "deaths": {
+                "type": "integer"
+              },
+              "seconds": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "month",
+              "games",
+              "wins",
+              "kills",
+              "deaths",
+              "seconds"
+            ]
+          }
+        },
+        "casual_months": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "month": {
+                "type": "integer"
+              },
+              "games": {
+                "type": "integer"
+              },
+              "wins": {
+                "type": "integer"
+              },
+              "kills": {
+                "type": "integer"
+              },
+              "deaths": {
+                "type": "integer"
+              },
+              "seconds": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "month",
+              "games",
+              "wins",
+              "kills",
+              "deaths",
+              "seconds"
+            ]
+          }
+        },
+        "archers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "archer": {
+                "type": "integer"
+              },
+              "archer_alt": {
+                "type": "integer"
+              },
+              "custom_archer_id": {
+                "type": "string"
+              },
+              "games": {
+                "type": "integer"
+              },
+              "wins": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "archer",
+              "archer_alt",
+              "games",
+              "wins"
+            ]
+          }
+        },
+        "best_towers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "map_id": {
+                "type": "integer"
+              },
+              "games": {
+                "type": "integer"
+              },
+              "wins": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "map_id",
+              "games",
+              "wins"
+            ]
+          }
+        },
+        "awards": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "award": {
+                "type": "integer"
+              },
+              "count": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "award",
+              "count"
+            ]
+          }
+        },
+        "stats": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "total": {
+                "type": "number"
+              },
+              "best": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "total",
+              "best"
+            ]
+          }
+        }
+      },
+      "required": [
+        "rank",
+        "rating",
+        "series",
+        "name",
+        "games",
+        "wins",
+        "kills",
+        "deaths",
+        "seconds"
+      ]
+    }
+  }
+}

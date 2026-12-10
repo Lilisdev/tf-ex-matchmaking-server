@@ -1,0 +1,14 @@
+{
+  "MatchAborted": {
+    "match": {
+      "room_id": "room-7f3a",
+      "index": 3
+    },
+    "reason": "desync",
+    "frame": 3612,
+    "scores": [
+      2,
+      1
+    ]
+  }
+}

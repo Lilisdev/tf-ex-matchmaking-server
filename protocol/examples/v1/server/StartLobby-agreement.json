@@ -1,0 +1,76 @@
+{
+  "StartLobby": {
+    "agreement": {
+      "version": 1,
+      "match": {
+        "room_id": "room-7f3a",
+        "index": 3
+      },
+      "authority_seat": 0,
+      "net": {
+        "game_fps": 60,
+        "ticks_per_frame": 1,
+        "prediction_window": 0,
+        "rollback_max": 0,
+        "input_delay_frames": 3,
+        "input_delay_ms": 50,
+        "max_input_delay_frames": 8,
+        "digest_interval": 60,
+        "desync_policy": "resync_then_abort",
+        "disconnect_timeout_ms": 30000
+      },
+      "state_schema": {
+        "base": "TF.State/0",
+        "hash": "sha256:1b9e77f0",
+        "extensions": [
+          {
+            "id": "Lili.ExampleBot",
+            "version": "1.0.0",
+            "hash": "sha256:8a7d2f10"
+          }
+        ]
+      },
+      "input_schema": "tfnet-input/0",
+      "rng": {
+        "seed": 1234,
+        "streams": [
+          {
+            "name": "gameplay",
+            "seed": 1234
+          }
+        ]
+      },
+      "content": {
+        "game": "sha256:c0a1e2d3",
+        "dlc": [
+          "DarkWorld"
+        ],
+        "levels": "sha256:77aa0f12",
+        "fortrise": "5.5.0-beta.4"
+      },
+      "platform": {
+        "math": "TF.State.DeterministicMath/1",
+        "runtime": "any"
+      },
+      "mods": [
+        {
+          "id": "DShad.TF.EX",
+          "version": "0.31.0",
+          "schema_ext": null,
+          "settings": "sha256:4c1e0c3b"
+        },
+        {
+          "id": "Lili.ExampleBot",
+          "version": "1.0.0",
+          "schema_ext": "sha256:8a7d2f10",
+          "settings": "sha256:00000000"
+        }
+      ],
+      "dlls": {
+        "set": "sha256:5e0f9a21",
+        "count": 41
+      },
+      "hash": "sha256:9d4c6b01"
+    }
+  }
+}

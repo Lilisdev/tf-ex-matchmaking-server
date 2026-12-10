@@ -1,0 +1,14 @@
+{
+  "Tfn": {
+    "v": 1,
+    "type": "StateLoaded",
+    "match_index": 3,
+    "epoch": 0,
+    "seq": 45,
+    "payload": {
+      "id": 1,
+      "frame": 3666,
+      "digest_full": "7d1e2c3b4a596877"
+    }
+  }
+}

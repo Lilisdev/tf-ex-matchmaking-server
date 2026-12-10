@@ -1,0 +1,8 @@
+{
+  "Signal": {
+    "receiver": "a3d2e1f0-1234-4abc-8def-0123456789ab",
+    "data": {
+      "Offer": "v=0\r\no=- 46117 2 IN IP4 127.0.0.1\r\n"
+    }
+  }
+}

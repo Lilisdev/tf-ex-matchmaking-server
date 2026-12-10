@@ -1,0 +1,12 @@
+{
+  "DesyncVerdict": {
+    "match": {
+      "room_id": "room-7f3a",
+      "index": 3
+    },
+    "frame": 3600,
+    "action": "resync",
+    "authority_seat": 0,
+    "drop_seats": []
+  }
+}

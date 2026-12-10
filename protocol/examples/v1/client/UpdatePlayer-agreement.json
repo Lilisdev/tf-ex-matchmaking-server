@@ -1,0 +1,44 @@
+{
+  "UpdatePlayer": {
+    "player": {
+      "Name": "BOB",
+      "ArcherIndex": 1,
+      "ArcherAltIndex": 0,
+      "Ready": false,
+      "RoomPeerId": "a3d2e1f0-1234-4abc-8def-0123456789ab",
+      "IsHost": false,
+      "Seat": 1,
+      "Team": -1,
+      "CustomArcherId": "",
+      "ArcherMods": [],
+      "StartsWithoutHat": null,
+      "CustomVariants": [],
+      "UseInstantReplay": false,
+      "HaveModifiedGameFiles": false,
+      "Platform": "Linux",
+      "InputDelay": 3,
+      "LocalIndex": 0,
+      "Agreement": {
+        "Hash": "sha256:9d4c6b01",
+        "StateSchema": "sha256:1b9e77f0",
+        "StateMods": [
+          {
+            "Id": "DShad.TF.EX",
+            "Version": "0.31.0",
+            "SchemaExt": null,
+            "Settings": "sha256:4c1e0c3b"
+          },
+          {
+            "Id": "Lili.ExampleBot",
+            "Version": "1.0.0",
+            "SchemaExt": "sha256:8a7d2f10",
+            "Settings": "sha256:00000000"
+          }
+        ],
+        "Dlls": "sha256:5e0f9a21",
+        "Content": "sha256:c0a1e2d3",
+        "Platform": "any"
+      }
+    }
+  }
+}

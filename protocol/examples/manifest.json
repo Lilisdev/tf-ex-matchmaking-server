@@ -1,0 +1,1008 @@
+{
+  "format": "tfnet-protocol examples manifest 1",
+  "examples": [
+    {
+      "file": "v0/client/KeepAlive.json",
+      "message": "KeepAlive",
+      "direction": "client",
+      "version": "v0",
+      "tfex": "KeepAliveMessage",
+      "rust": "client"
+    },
+    {
+      "file": "v0/client/Identify.json",
+      "message": "Identify",
+      "direction": "client",
+      "version": "v0",
+      "tfex": "Client.IdentifyMessage",
+      "rust": "client"
+    },
+    {
+      "file": "v0/client/GetLobbies.json",
+      "message": "GetLobbies",
+      "direction": "client",
+      "version": "v0",
+      "tfex": "Client.GetLobbiesMessage",
+      "rust": "client"
+    },
+    {
+      "file": "v0/client/GetLeaderboard.json",
+      "message": "GetLeaderboard",
+      "direction": "client",
+      "version": "v0",
+      "tfex": "Client.GetLeaderboardMessage",
+      "rust": "client"
+    },
+    {
+      "file": "v0/client/GetPlayerProfile.json",
+      "message": "GetPlayerProfile",
+      "direction": "client",
+      "version": "v0",
+      "tfex": "Client.GetPlayerProfileMessage",
+      "rust": "client"
+    },
+    {
+      "file": "v0/client/GetPlayerProfile-rank.json",
+      "message": "GetPlayerProfile",
+      "direction": "client",
+      "version": "v0",
+      "tfex": "Client.GetPlayerProfileMessage",
+      "rust": "client"
+    },
+    {
+      "file": "v0/client/CreateLobby.json",
+      "message": "CreateLobby",
+      "direction": "client",
+      "version": "v0",
+      "tfex": "Client.CreateLobbyMessage",
+      "rust": "client"
+    },
+    {
+      "file": "v0/client/JoinLobby.json",
+      "message": "JoinLobby",
+      "direction": "client",
+      "version": "v0",
+      "tfex": "Client.JoinLobbyMessage",
+      "rust": "client"
+    },
+    {
+      "file": "v0/client/JoinPrivate.json",
+      "message": "JoinPrivate",
+      "direction": "client",
+      "version": "v0",
+      "tfex": "Client.JoinPrivateMessage",
+      "rust": "client"
+    },
+    {
+      "file": "v0/client/UpdatePlayer.json",
+      "message": "UpdatePlayer",
+      "direction": "client",
+      "version": "v0",
+      "tfex": "Client.UpdatePlayerMessage",
+      "rust": "client"
+    },
+    {
+      "file": "v0/client/UpdateLobbySettings.json",
+      "message": "UpdateLobbySettings",
+      "direction": "client",
+      "version": "v0",
+      "tfex": "Client.UpdateLobbySettingsMessage",
+      "rust": "client"
+    },
+    {
+      "file": "v0/client/LeaveLobby.json",
+      "message": "LeaveLobby",
+      "direction": "client",
+      "version": "v0",
+      "tfex": "Client.LeaveLobbyMessage",
+      "rust": "client"
+    },
+    {
+      "file": "v0/client/LeaveLobby-link-lost.json",
+      "message": "LeaveLobby",
+      "direction": "client",
+      "version": "v0",
+      "tfex": "Client.LeaveLobbyMessage",
+      "rust": "client"
+    },
+    {
+      "file": "v0/client/StartLobbyChoice.json",
+      "message": "StartLobbyChoice",
+      "direction": "client",
+      "version": "v0",
+      "tfex": "Client.StartLobbyChoiceMessage",
+      "rust": "client"
+    },
+    {
+      "file": "v0/client/RematchLobbyChoice.json",
+      "message": "RematchLobbyChoice",
+      "direction": "client",
+      "version": "v0",
+      "tfex": "Client.RematchLobbyChoiceMessage",
+      "rust": "client"
+    },
+    {
+      "file": "v0/client/ArcherSelectChoice.json",
+      "message": "ArcherSelectChoice",
+      "direction": "client",
+      "version": "v0",
+      "tfex": "Client.ArcherSelectChoiceMessage",
+      "rust": "client"
+    },
+    {
+      "file": "v0/client/SeriesContinueChoice.json",
+      "message": "SeriesContinueChoice",
+      "direction": "client",
+      "version": "v0",
+      "tfex": "Client.SeriesContinueChoiceMessage",
+      "rust": "client"
+    },
+    {
+      "file": "v0/client/SeriesPickMap.json",
+      "message": "SeriesPickMap",
+      "direction": "client",
+      "version": "v0",
+      "tfex": "Client.SeriesPickMapMessage",
+      "rust": "client"
+    },
+    {
+      "file": "v0/client/MatchEnded.json",
+      "message": "MatchEnded",
+      "direction": "client",
+      "version": "v0",
+      "tfex": "Client.MatchEndedMessage",
+      "rust": "client"
+    },
+    {
+      "file": "v0/client/MatchEnded-lockstep-null-checksum.json",
+      "message": "MatchEnded",
+      "direction": "client",
+      "version": "v0",
+      "tfex": "Client.MatchEndedMessage",
+      "rust": "client",
+      "note": "Lockstep (prediction 0): no state is ever saved, so ExFlags.LastCapturedState stays empty and checksum is null."
+    },
+    {
+      "file": "v0/client/EnterQuickPlay.json",
+      "message": "EnterQuickPlay",
+      "direction": "client",
+      "version": "v0",
+      "tfex": "Client.EnterQuickPlayMessage",
+      "rust": "client"
+    },
+    {
+      "file": "v0/client/ExitQuickPlay.json",
+      "message": "ExitQuickPlay",
+      "direction": "client",
+      "version": "v0",
+      "tfex": "Client.ExitQuickPlayMessage",
+      "rust": "client"
+    },
+    {
+      "file": "v0/client/EnterRanked.json",
+      "message": "EnterRanked",
+      "direction": "client",
+      "version": "v0",
+      "tfex": "Client.EnterRankedMessage",
+      "rust": "client"
+    },
+    {
+      "file": "v0/client/ExitRanked.json",
+      "message": "ExitRanked",
+      "direction": "client",
+      "version": "v0",
+      "tfex": "Client.ExitRankedMessage",
+      "rust": "client"
+    },
+    {
+      "file": "v0/client/SkinChunk.json",
+      "message": "SkinChunk",
+      "direction": "client",
+      "version": "v0",
+      "tfex": "Client.SkinChunkMessage",
+      "rust": "client"
+    },
+    {
+      "file": "v0/client/PeerMeasured.json",
+      "message": "PeerMeasured",
+      "direction": "client",
+      "version": "v0",
+      "tfex": "Client.PeerMeasuredMessage",
+      "rust": "client"
+    },
+    {
+      "file": "v0/client/SetHostEditing.json",
+      "message": "SetHostEditing",
+      "direction": "client",
+      "version": "v0",
+      "tfex": "Client.SetHostEditingMessage",
+      "rust": "client",
+      "servers": "hyperfold"
+    },
+    {
+      "file": "v0/client/SetSeatClosed.json",
+      "message": "SetSeatClosed",
+      "direction": "client",
+      "version": "v0",
+      "tfex": "Client.SetSeatClosedMessage",
+      "rust": "client",
+      "servers": "hyperfold"
+    },
+    {
+      "file": "v0/client/KickSeat.json",
+      "message": "KickSeat",
+      "direction": "client",
+      "version": "v0",
+      "tfex": "Client.KickSeatMessage",
+      "rust": "client",
+      "servers": "hyperfold"
+    },
+    {
+      "file": "v0/client/RankedAccept.json",
+      "message": "RankedAccept",
+      "direction": "client",
+      "version": "v0",
+      "tfex": "Client.RankedAcceptMessage",
+      "rust": "client-unknown",
+      "servers": "official"
+    },
+    {
+      "file": "v0/client/RankedNoContestOffer.json",
+      "message": "RankedNoContestOffer",
+      "direction": "client",
+      "version": "v0",
+      "tfex": "Client.RankedNoContestOfferMessage",
+      "rust": "client-unknown",
+      "servers": "official"
+    },
+    {
+      "file": "v0/client/RankedNoContestAccept.json",
+      "message": "RankedNoContestAccept",
+      "direction": "client",
+      "version": "v0",
+      "tfex": "Client.RankedNoContestAcceptMessage",
+      "rust": "client-unknown",
+      "servers": "official"
+    },
+    {
+      "file": "v0/client/RankedPingReport.json",
+      "message": "RankedPingReport",
+      "direction": "client",
+      "version": "v0",
+      "tfex": "Client.RankedPingReportMessage",
+      "rust": "client-unknown",
+      "servers": "official"
+    },
+    {
+      "file": "v0/client/GiveCrown.json",
+      "message": "GiveCrown",
+      "direction": "client",
+      "version": "v0",
+      "servers": "hyperfold",
+      "sender": "Hyperfold.Inner raw JSON (LobbyBots.SendRaw)",
+      "tfex": null,
+      "rust": "client"
+    },
+    {
+      "file": "v0/client/SetVisibility.json",
+      "message": "SetVisibility",
+      "direction": "client",
+      "version": "v0",
+      "servers": "hyperfold",
+      "sender": "Hyperfold.Inner raw JSON (LobbyBots.SendRaw)",
+      "tfex": null,
+      "rust": "client"
+    },
+    {
+      "file": "v0/client/SetJoinCode-new.json",
+      "message": "SetJoinCode",
+      "direction": "client",
+      "version": "v0",
+      "servers": "hyperfold",
+      "sender": "Hyperfold.Inner raw JSON (LobbyBots.SendRaw)",
+      "tfex": null,
+      "rust": "client"
+    },
+    {
+      "file": "v0/client/SetJoinCode-given.json",
+      "message": "SetJoinCode",
+      "direction": "client",
+      "version": "v0",
+      "servers": "hyperfold",
+      "sender": "Hyperfold.Inner raw JSON (LobbyBots.SendRaw)",
+      "tfex": null,
+      "rust": "client"
+    },
+    {
+      "file": "v0/client/AddBot.json",
+      "message": "AddBot",
+      "direction": "client",
+      "version": "v0",
+      "servers": "hyperfold",
+      "sender": "Hyperfold.Inner raw JSON (LobbyBots.SendRaw)",
+      "tfex": null,
+      "rust": "client"
+    },
+    {
+      "file": "v0/client/RemoveBot.json",
+      "message": "RemoveBot",
+      "direction": "client",
+      "version": "v0",
+      "servers": "hyperfold",
+      "sender": "Hyperfold.Inner raw JSON (LobbyBots.SendRaw)",
+      "tfex": null,
+      "rust": "client"
+    },
+    {
+      "file": "v0/client/EnterQuickPlay-opponents.json",
+      "message": "EnterQuickPlay",
+      "direction": "client",
+      "version": "v0",
+      "servers": "hyperfold",
+      "sender": "Hyperfold.Inner raw JSON (LobbyBots.SendRaw)",
+      "tfex": "Client.EnterQuickPlayMessage",
+      "tfex_dropped": [
+        "EnterQuickPlay.opponents"
+      ],
+      "rust": "client"
+    },
+    {
+      "file": "v0/client/MatchEnded-bot.json",
+      "message": "MatchEnded",
+      "direction": "client",
+      "version": "v0",
+      "servers": "hyperfold",
+      "sender": "Hyperfold.Inner raw JSON (LobbyBots.SendRaw)",
+      "tfex": "Client.MatchEndedMessage",
+      "tfex_added": [
+        "MatchEnded.checksum",
+        "MatchEnded.frame",
+        "MatchEnded.stats",
+        "MatchEnded.tower"
+      ],
+      "rust": "client"
+    },
+    {
+      "file": "v0/server/KeepAlive.json",
+      "message": "KeepAlive",
+      "direction": "server",
+      "version": "v0",
+      "rust": "server",
+      "tfex": "KeepAliveMessage"
+    },
+    {
+      "file": "v0/server/UpdateRequired.json",
+      "message": "UpdateRequired",
+      "direction": "server",
+      "version": "v0",
+      "rust": "server",
+      "tfex": "Server.UpdateRequiredMessage"
+    },
+    {
+      "file": "v0/server/Notice.json",
+      "message": "Notice",
+      "direction": "server",
+      "version": "v0",
+      "rust": "server",
+      "tfex": "Server.NoticeMessage"
+    },
+    {
+      "file": "v0/server/GetLobbiesResponse.json",
+      "message": "GetLobbiesResponse",
+      "direction": "server",
+      "version": "v0",
+      "rust": "server",
+      "tfex": "Server.GetLobbiesResponseMessage",
+      "tfex_added": [
+        "GetLobbiesResponse.lobbies[].MissingVariants"
+      ]
+    },
+    {
+      "file": "v0/server/CreateLobbyResponse.json",
+      "message": "CreateLobbyResponse",
+      "direction": "server",
+      "version": "v0",
+      "rust": "server",
+      "tfex": "Server.CreateLobbyResponseMessage",
+      "tfex_added": [
+        "CreateLobbyResponse.lobby.MissingVariants"
+      ]
+    },
+    {
+      "file": "v0/server/CreateLobbyResponse-refused.json",
+      "message": "CreateLobbyResponse",
+      "direction": "server",
+      "version": "v0",
+      "rust": "server",
+      "tfex": "Server.CreateLobbyResponseMessage"
+    },
+    {
+      "file": "v0/server/JoinLobbyResponse.json",
+      "message": "JoinLobbyResponse",
+      "direction": "server",
+      "version": "v0",
+      "rust": "server",
+      "tfex": "Server.JoinLobbyResponseMessage",
+      "tfex_added": [
+        "JoinLobbyResponse.lobby.MissingVariants"
+      ]
+    },
+    {
+      "file": "v0/server/JoinLobbyResponse-full.json",
+      "message": "JoinLobbyResponse",
+      "direction": "server",
+      "version": "v0",
+      "rust": "server",
+      "tfex": "Server.JoinLobbyResponseMessage"
+    },
+    {
+      "file": "v0/server/PrivateJoinResult.json",
+      "message": "PrivateJoinResult",
+      "direction": "server",
+      "version": "v0",
+      "rust": "server",
+      "tfex": "Server.PrivateJoinResultMessage",
+      "tfex_added": [
+        "PrivateJoinResult.lobby.MissingVariants"
+      ]
+    },
+    {
+      "file": "v0/server/PrivateJoinResult-invalid.json",
+      "message": "PrivateJoinResult",
+      "direction": "server",
+      "version": "v0",
+      "rust": "server",
+      "tfex": "Server.PrivateJoinResultMessage"
+    },
+    {
+      "file": "v0/server/LobbyUpdate.json",
+      "message": "LobbyUpdate",
+      "direction": "server",
+      "version": "v0",
+      "rust": "server",
+      "tfex": "Server.LobbyUpdateMessage",
+      "tfex_added": [
+        "LobbyUpdate.lobby.MissingVariants"
+      ]
+    },
+    {
+      "file": "v0/server/LobbyUpdate-end-game-votes.json",
+      "message": "LobbyUpdate",
+      "direction": "server",
+      "version": "v0",
+      "rust": "server",
+      "tfex": "Server.LobbyUpdateMessage",
+      "tfex_added": [
+        "LobbyUpdate.lobby.MissingVariants"
+      ]
+    },
+    {
+      "file": "v0/server/LobbyUpdate-series.json",
+      "message": "LobbyUpdate",
+      "direction": "server",
+      "version": "v0",
+      "rust": "server",
+      "tfex": "Server.LobbyUpdateMessage",
+      "tfex_added": [
+        "LobbyUpdate.lobby.MissingVariants"
+      ]
+    },
+    {
+      "file": "v0/server/QuickPlayMatchFound-bot.json",
+      "message": "QuickPlayMatchFound",
+      "direction": "server",
+      "version": "v0",
+      "rust": "server",
+      "tfex": "Server.QuickPlayMatchFoundMessage",
+      "tfex_added": [
+        "QuickPlayMatchFound.lobby.MissingVariants",
+        "QuickPlayMatchFound.lobby.RankedSeats[].FavoriteArcher"
+      ],
+      "tfex_dropped": [
+        "QuickPlayMatchFound.lobby.RankedSeats[].Bot"
+      ]
+    },
+    {
+      "file": "v0/server/LeaveLobbyResponse.json",
+      "message": "LeaveLobbyResponse",
+      "direction": "server",
+      "version": "v0",
+      "rust": "server",
+      "tfex": "Server.LeaveLobbyResponseMessage"
+    },
+    {
+      "file": "v0/server/StartLobby.json",
+      "message": "StartLobby",
+      "direction": "server",
+      "version": "v0",
+      "rust": "server",
+      "tfex": null,
+      "tfex_tag_only": true
+    },
+    {
+      "file": "v0/server/RematchLobby.json",
+      "message": "RematchLobby",
+      "direction": "server",
+      "version": "v0",
+      "rust": "server",
+      "tfex": "Server.RematchLobbyMessage"
+    },
+    {
+      "file": "v0/server/ArcherSelectLobby.json",
+      "message": "ArcherSelectLobby",
+      "direction": "server",
+      "version": "v0",
+      "rust": "server",
+      "tfex": null,
+      "tfex_tag_only": true
+    },
+    {
+      "file": "v0/server/SeriesLobby.json",
+      "message": "SeriesLobby",
+      "direction": "server",
+      "version": "v0",
+      "rust": "server",
+      "tfex": null,
+      "tfex_tag_only": true
+    },
+    {
+      "file": "v0/server/QuickPlayStatus.json",
+      "message": "QuickPlayStatus",
+      "direction": "server",
+      "version": "v0",
+      "rust": "server",
+      "tfex": "Server.QuickPlayStatusMessage"
+    },
+    {
+      "file": "v0/server/QuickPlayStatus-refused.json",
+      "message": "QuickPlayStatus",
+      "direction": "server",
+      "version": "v0",
+      "rust": "server",
+      "tfex": "Server.QuickPlayStatusMessage"
+    },
+    {
+      "file": "v0/server/RankedStatus-unavailable.json",
+      "message": "RankedStatus",
+      "direction": "server",
+      "version": "v0",
+      "rust": "server",
+      "tfex": "Server.RankedStatusMessage"
+    },
+    {
+      "file": "v0/server/RankedMatchFound.json",
+      "message": "RankedMatchFound",
+      "direction": "server",
+      "version": "v0",
+      "rust": "server",
+      "tfex": "Server.RankedMatchFoundMessage",
+      "tfex_added": [
+        "RankedMatchFound.lobby.MissingVariants"
+      ],
+      "servers": "official"
+    },
+    {
+      "file": "v0/server/RankedReady.json",
+      "message": "RankedReady",
+      "direction": "server",
+      "version": "v0",
+      "rust": "server",
+      "tfex": null,
+      "tfex_tag_only": true,
+      "servers": "official"
+    },
+    {
+      "file": "v0/server/SpectatorJoined.json",
+      "message": "SpectatorJoined",
+      "direction": "server",
+      "version": "v0",
+      "rust": "server",
+      "tfex": "Server.SpectatorJoinedMessage"
+    },
+    {
+      "file": "v0/server/SkinChunk.json",
+      "message": "SkinChunk",
+      "direction": "server",
+      "version": "v0",
+      "rust": "server",
+      "tfex": "Server.SkinChunkServerMessage"
+    },
+    {
+      "file": "v0/server/KickedFromLobby.json",
+      "message": "KickedFromLobby",
+      "direction": "server",
+      "version": "v0",
+      "rust": "server",
+      "tfex": "Server.KickedFromLobbyMessage"
+    },
+    {
+      "file": "v0/server/Leaderboard.json",
+      "message": "Leaderboard",
+      "direction": "server",
+      "version": "v0",
+      "rust": "server",
+      "tfex": "Server.LeaderboardMessage",
+      "tfex_dropped": [
+        "Leaderboard.entries[].provisional",
+        "Leaderboard.own.provisional",
+        "Leaderboard.around[].provisional"
+      ]
+    },
+    {
+      "file": "v0/server/PlayerProfile.json",
+      "message": "PlayerProfile",
+      "direction": "server",
+      "version": "v0",
+      "rust": "server",
+      "tfex": "Server.PlayerProfileMessage",
+      "tfex_dropped": [
+        "PlayerProfile.profile.provisional",
+        "PlayerProfile.profile.matches"
+      ]
+    },
+    {
+      "file": "v0/server/PlayerProfile-unidentified.json",
+      "message": "PlayerProfile",
+      "direction": "server",
+      "version": "v0",
+      "rust": "server",
+      "tfex": "Server.PlayerProfileMessage"
+    },
+    {
+      "file": "v0/server/RankedConfirm.json",
+      "message": "RankedConfirm",
+      "direction": "server",
+      "version": "v0",
+      "rust": "none",
+      "servers": "official",
+      "tfex": "Server.RankedConfirmMessage"
+    },
+    {
+      "file": "v0/server/RankedNoContestOffered.json",
+      "message": "RankedNoContestOffered",
+      "direction": "server",
+      "version": "v0",
+      "rust": "none",
+      "servers": "official",
+      "tfex": "Server.RankedNoContestOfferedMessage"
+    },
+    {
+      "file": "v0/signaling/request-KeepAlive.json",
+      "message": "KeepAlive",
+      "direction": "signaling-request",
+      "rust": "signaling-request",
+      "version": "v0",
+      "tfex": null
+    },
+    {
+      "file": "v0/signaling/request-Signal-offer.json",
+      "message": "Signal",
+      "direction": "signaling-request",
+      "rust": "signaling-request",
+      "version": "v0",
+      "tfex": null
+    },
+    {
+      "file": "v0/signaling/request-Signal-ice.json",
+      "message": "Signal",
+      "direction": "signaling-request",
+      "rust": "signaling-request",
+      "version": "v0",
+      "tfex": null
+    },
+    {
+      "file": "v0/signaling/event-IdAssigned.json",
+      "message": "IdAssigned",
+      "direction": "signaling-event",
+      "rust": "signaling-event",
+      "version": "v0",
+      "tfex": null
+    },
+    {
+      "file": "v0/signaling/event-NewPeer.json",
+      "message": "NewPeer",
+      "direction": "signaling-event",
+      "rust": "signaling-event",
+      "version": "v0",
+      "tfex": null
+    },
+    {
+      "file": "v0/signaling/event-PeerLeft.json",
+      "message": "PeerLeft",
+      "direction": "signaling-event",
+      "rust": "signaling-event",
+      "version": "v0",
+      "tfex": null
+    },
+    {
+      "file": "v0/signaling/event-Signal-answer.json",
+      "message": "Signal",
+      "direction": "signaling-event",
+      "rust": "signaling-event",
+      "version": "v0",
+      "tfex": null
+    },
+    {
+      "file": "v0/relay/event-Welcome.json",
+      "message": "Welcome",
+      "direction": "relay-event",
+      "version": "v0",
+      "rust": "relay-event",
+      "tfex": null
+    },
+    {
+      "file": "v0/relay/event-UdpConfirmed.json",
+      "message": "UdpConfirmed",
+      "direction": "relay-event",
+      "version": "v0",
+      "rust": "relay-event",
+      "tfex": null
+    },
+    {
+      "file": "v0/relay/event-PeerConnected.json",
+      "message": "PeerConnected",
+      "direction": "relay-event",
+      "version": "v0",
+      "rust": "relay-event",
+      "tfex": null
+    },
+    {
+      "file": "v0/relay/event-PeerDisconnected.json",
+      "message": "PeerDisconnected",
+      "direction": "relay-event",
+      "version": "v0",
+      "rust": "relay-event",
+      "tfex": null
+    },
+    {
+      "file": "v0/relay/event-SpectatorsFull.json",
+      "message": "SpectatorsFull",
+      "direction": "relay-event",
+      "version": "v0",
+      "rust": "relay-event",
+      "tfex": null
+    },
+    {
+      "file": "v0/relay/udp-hello.json",
+      "message": "UdpDatagram",
+      "direction": "relay-udp",
+      "version": "v0",
+      "rust": "relay-udp",
+      "tfex": null
+    },
+    {
+      "file": "v0/relay/udp-game-upstream.json",
+      "message": "UdpDatagram",
+      "direction": "relay-udp",
+      "version": "v0",
+      "rust": "relay-udp",
+      "tfex": null
+    },
+    {
+      "file": "v0/relay/udp-game-downstream.json",
+      "message": "UdpDatagram",
+      "direction": "relay-udp",
+      "version": "v0",
+      "rust": "relay-udp",
+      "tfex": null
+    },
+    {
+      "file": "v1/client/Hello.json",
+      "message": "Hello",
+      "direction": "client",
+      "rust": "client-unknown",
+      "version": "v1",
+      "tfex": null,
+      "tfex_ignores": true
+    },
+    {
+      "file": "v1/server/HelloAck.json",
+      "message": "HelloAck",
+      "direction": "server",
+      "rust": "none",
+      "version": "v1",
+      "tfex": null,
+      "tfex_ignores": true
+    },
+    {
+      "file": "v1/client/UpdatePlayer-agreement.json",
+      "message": "UpdatePlayer",
+      "direction": "client",
+      "rust": "client",
+      "version": "v1",
+      "tfex": "Client.UpdatePlayerMessage",
+      "tfex_dropped": [
+        "UpdatePlayer.player.Agreement"
+      ],
+      "note": "v1 field on a v0 message: old servers ignore it (serde ignores unknown fields)."
+    },
+    {
+      "file": "v1/server/AgreementMismatch.json",
+      "message": "AgreementMismatch",
+      "direction": "server",
+      "rust": "none",
+      "version": "v1",
+      "tfex": null,
+      "tfex_ignores": true
+    },
+    {
+      "file": "v1/server/AgreementMismatch-dll.json",
+      "message": "AgreementMismatch",
+      "direction": "server",
+      "rust": "none",
+      "version": "v1",
+      "tfex": null,
+      "tfex_ignores": true
+    },
+    {
+      "file": "v1/server/JoinLobbyResponse-mod-mismatch.json",
+      "message": "JoinLobbyResponse",
+      "direction": "server",
+      "rust": "server",
+      "version": "v1",
+      "tfex": "Server.JoinLobbyResponseMessage",
+      "note": "v0 carrier for a v1 refusal: old clients show the message."
+    },
+    {
+      "file": "v1/client/AgreementDetail.json",
+      "message": "AgreementDetail",
+      "direction": "client",
+      "rust": "client-unknown",
+      "version": "v1",
+      "tfex": null,
+      "tfex_ignores": true
+    },
+    {
+      "file": "v1/server/StartLobby-agreement.json",
+      "message": "StartLobby",
+      "direction": "server",
+      "rust": "server-ignores-fields",
+      "version": "v1",
+      "tfex": null,
+      "tfex_tag_only": true,
+      "note": "TF.EX reads only the tag of StartLobby: added fields are safe for current clients."
+    },
+    {
+      "file": "v1/client/DesyncReport.json",
+      "message": "DesyncReport",
+      "direction": "client",
+      "rust": "client-unknown",
+      "version": "v1",
+      "tfex": null,
+      "tfex_ignores": true
+    },
+    {
+      "file": "v1/server/DesyncVerdict.json",
+      "message": "DesyncVerdict",
+      "direction": "server",
+      "rust": "none",
+      "version": "v1",
+      "tfex": null,
+      "tfex_ignores": true
+    },
+    {
+      "file": "v1/client/MatchAborted.json",
+      "message": "MatchAborted",
+      "direction": "client",
+      "rust": "client-unknown",
+      "version": "v1",
+      "tfex": null,
+      "tfex_ignores": true
+    },
+    {
+      "file": "v1/client/PeerControl.json",
+      "message": "PeerControl",
+      "direction": "client",
+      "rust": "client-unknown",
+      "version": "v1",
+      "tfex": null,
+      "tfex_ignores": true
+    },
+    {
+      "file": "v1/server/PeerControl.json",
+      "message": "PeerControl",
+      "direction": "server",
+      "rust": "none",
+      "version": "v1",
+      "tfex": null,
+      "tfex_ignores": true
+    },
+    {
+      "file": "v1/client/MatchEnded-digest.json",
+      "message": "MatchEnded",
+      "direction": "client",
+      "rust": "client",
+      "version": "v1",
+      "tfex": "Client.MatchEndedMessage",
+      "note": "v1 fills checksum with the full digest even in lockstep."
+    },
+    {
+      "file": "v1/peer/Agreement.json",
+      "message": "Tfn.Agreement",
+      "direction": "peer",
+      "version": "v1",
+      "rust": "none",
+      "tfex": null
+    },
+    {
+      "file": "v1/peer/AgreementRefuse.json",
+      "message": "Tfn.AgreementRefuse",
+      "direction": "peer",
+      "version": "v1",
+      "rust": "none",
+      "tfex": null
+    },
+    {
+      "file": "v1/peer/StateDigest.json",
+      "message": "Tfn.StateDigest",
+      "direction": "peer",
+      "version": "v1",
+      "rust": "none",
+      "tfex": null
+    },
+    {
+      "file": "v1/peer/DesyncNotice.json",
+      "message": "Tfn.DesyncNotice",
+      "direction": "peer",
+      "version": "v1",
+      "rust": "none",
+      "tfex": null
+    },
+    {
+      "file": "v1/peer/ResyncPropose.json",
+      "message": "Tfn.ResyncPropose",
+      "direction": "peer",
+      "version": "v1",
+      "rust": "none",
+      "tfex": null
+    },
+    {
+      "file": "v1/peer/ResyncHold.json",
+      "message": "Tfn.ResyncHold",
+      "direction": "peer",
+      "version": "v1",
+      "rust": "none",
+      "tfex": null
+    },
+    {
+      "file": "v1/peer/StateChunk.json",
+      "message": "Tfn.StateChunk",
+      "direction": "peer",
+      "version": "v1",
+      "rust": "none",
+      "tfex": null
+    },
+    {
+      "file": "v1/peer/StateLoaded.json",
+      "message": "Tfn.StateLoaded",
+      "direction": "peer",
+      "version": "v1",
+      "rust": "none",
+      "tfex": null
+    },
+    {
+      "file": "v1/peer/Resume.json",
+      "message": "Tfn.Resume",
+      "direction": "peer",
+      "version": "v1",
+      "rust": "none",
+      "tfex": null
+    },
+    {
+      "file": "v1/peer/Abort.json",
+      "message": "Tfn.Abort",
+      "direction": "peer",
+      "version": "v1",
+      "rust": "none",
+      "tfex": null
+    },
+    {
+      "file": "v1/peer/Leaving.json",
+      "message": "Tfn.Leaving",
+      "direction": "peer",
+      "version": "v1",
+      "rust": "none",
+      "tfex": null
+    }
+  ]
+}

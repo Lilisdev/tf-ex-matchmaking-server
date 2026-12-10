@@ -1,0 +1,8 @@
+{
+  "PrivateJoinResult": {
+    "success": false,
+    "message": "Invalid or expired code",
+    "room_peer_id": "",
+    "lobby": null
+  }
+}

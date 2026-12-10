@@ -1,0 +1,39 @@
+{
+  "MatchEnded": {
+    "winner_seat": 0,
+    "frame": 18342,
+    "checksum": "3f1d0c2b9a8e7f6d5c4b3a291807f6e5d4c3b2a19080f7e6d5c4b3a29180f7e6",
+    "scores": [
+      5,
+      3
+    ],
+    "stats": [
+      {
+        "seat": 0,
+        "archer": 0,
+        "archer_alt": 0,
+        "custom_archer_id": "",
+        "awards": [
+          2,
+          9
+        ],
+        "raw_stats": {
+          "Kills": 5.0,
+          "Deaths": 3.0
+        }
+      },
+      {
+        "seat": 1,
+        "archer": 1,
+        "archer_alt": 0,
+        "custom_archer_id": "",
+        "awards": [],
+        "raw_stats": {
+          "Kills": 3.0,
+          "Deaths": 5.0
+        }
+      }
+    ],
+    "tower": 3
+  }
+}

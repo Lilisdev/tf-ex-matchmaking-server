@@ -1,0 +1,90 @@
+{
+  "QuickPlayMatchFound": {
+    "lobby": {
+      "Name": "LILI",
+      "RoomId": "room-7f3a",
+      "MaxPlayers": 2,
+      "Players": [
+        {
+          "Name": "LILI",
+          "ArcherIndex": 0,
+          "ArcherAltIndex": 0,
+          "Ready": false,
+          "RoomPeerId": "6f1c2c0e-0b5f-4d0c-9a3e-1b2c3d4e5f60",
+          "IsHost": true,
+          "Seat": 0,
+          "Team": -1,
+          "CustomArcherId": "",
+          "ArcherMods": [],
+          "StartsWithoutHat": null,
+          "CustomVariants": [],
+          "UseInstantReplay": false,
+          "HaveModifiedGameFiles": false,
+          "Platform": "Linux",
+          "InputDelay": 3,
+          "LocalIndex": 0
+        },
+        {
+          "Name": "BOT",
+          "ArcherIndex": 1,
+          "ArcherAltIndex": 0,
+          "Ready": true,
+          "RoomPeerId": "6f1c2c0e-0b5f-4d0c-9a3e-1b2c3d4e5f60",
+          "IsHost": false,
+          "Seat": 1,
+          "Team": -1,
+          "CustomArcherId": "",
+          "ArcherMods": [],
+          "StartsWithoutHat": null,
+          "CustomVariants": [],
+          "UseInstantReplay": false,
+          "HaveModifiedGameFiles": false,
+          "Platform": "Linux",
+          "InputDelay": 3,
+          "LocalIndex": 1
+        }
+      ],
+      "Spectators": [],
+      "GameData": {
+        "MapId": 3,
+        "Mode": 3,
+        "MatchLength": 1,
+        "Variants": [
+          "NoTreasure"
+        ],
+        "Seed": 1234,
+        "BestOf": 0
+      },
+      "EndGameChoice": null,
+      "InGame": false,
+      "MatchPlayers": [],
+      "Mods": [],
+      "Kind": "QuickPlay",
+      "JoinCode": null,
+      "Series": null,
+      "RankedSeats": [
+        {
+          "Seat": 0,
+          "Rating": 1523,
+          "Provisional": true,
+          "Delta": null,
+          "Bot": false
+        },
+        {
+          "Seat": 1,
+          "Rating": 1500,
+          "Provisional": false,
+          "Delta": null,
+          "Bot": true
+        }
+      ],
+      "RelayedPairs": [],
+      "IsCheckingConnections": false,
+      "IsReportEnabled": false,
+      "IsSpectatorHosted": false,
+      "HostEditing": false,
+      "ClosedSeats": []
+    },
+    "room_peer_id": "6f1c2c0e-0b5f-4d0c-9a3e-1b2c3d4e5f60"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "MatchEnded": {
+    "winner_seat": 1,
+    "frame": 9001,
+    "checksum": null,
+    "scores": [
+      2,
+      5
+    ],
+    "stats": null,
+    "tower": null
+  }
+}

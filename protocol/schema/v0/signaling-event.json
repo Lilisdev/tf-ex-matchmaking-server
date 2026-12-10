@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tfnet.invalid/schema/v0/signaling-event.json",
+  "title": "matchbox_protocol 0.15 PeerEvent<serde_json::Value>",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "IdAssigned": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "required": [
+        "IdAssigned"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "NewPeer": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "required": [
+        "NewPeer"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "PeerLeft": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "required": [
+        "PeerLeft"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "Signal": {
+          "type": "object",
+          "properties": {
+            "sender": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "data": {
+              "$ref": "signaling-request.json#/$defs/SignalData"
+            }
+          },
+          "required": [
+            "sender",
+            "data"
+          ]
+        }
+      },
+      "required": [
+        "Signal"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}

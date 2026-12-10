@@ -1,0 +1,8 @@
+{
+  "RankedPingReport": {
+    "rtt": 42,
+    "spike": 80,
+    "loss_percent": 0,
+    "samples": 20
+  }
+}

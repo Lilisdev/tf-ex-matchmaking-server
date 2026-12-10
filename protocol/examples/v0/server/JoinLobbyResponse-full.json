@@ -1,0 +1,8 @@
+{
+  "JoinLobbyResponse": {
+    "success": false,
+    "message": "Lobby room-7f3a is full",
+    "room_peer_id": "",
+    "lobby": null
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "AgreementMismatch": {
+    "seat": 1,
+    "reason": "MOD_MISMATCH",
+    "diff": [
+      {
+        "id": "Lili.ExampleBot",
+        "host": "1.0.0",
+        "peer": "0.9.0"
+      }
+    ]
+  }
+}

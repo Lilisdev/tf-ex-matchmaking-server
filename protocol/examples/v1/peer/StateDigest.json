@@ -1,0 +1,14 @@
+{
+  "Tfn": {
+    "v": 1,
+    "type": "StateDigest",
+    "match_index": 3,
+    "epoch": 0,
+    "seq": 40,
+    "payload": {
+      "frame": 3600,
+      "digest": "9f2c11d07a6b3e45",
+      "kind": "light"
+    }
+  }
+}

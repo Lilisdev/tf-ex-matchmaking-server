@@ -1,0 +1,23 @@
+{
+  "UpdatePlayer": {
+    "player": {
+      "Name": "BOB",
+      "ArcherIndex": 1,
+      "ArcherAltIndex": 0,
+      "Ready": true,
+      "RoomPeerId": "a3d2e1f0-1234-4abc-8def-0123456789ab",
+      "IsHost": false,
+      "Seat": 1,
+      "Team": -1,
+      "CustomArcherId": "",
+      "ArcherMods": [],
+      "StartsWithoutHat": null,
+      "CustomVariants": [],
+      "UseInstantReplay": false,
+      "HaveModifiedGameFiles": false,
+      "Platform": "Linux",
+      "InputDelay": 3,
+      "LocalIndex": 0
+    }
+  }
+}

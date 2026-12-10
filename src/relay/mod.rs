@@ -38,6 +38,7 @@ pub struct RoomKey {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(serde::Deserialize))]
 pub enum ConnectionEvent {
     Welcome { token: u64, udp_port: u16 },
     UdpConfirmed {},

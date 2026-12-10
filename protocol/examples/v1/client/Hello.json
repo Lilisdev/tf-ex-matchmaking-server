@@ -1,0 +1,13 @@
+{
+  "Hello": {
+    "proto": "tfnet/1",
+    "client": "TF.Net 1.0.0",
+    "features": [
+      "host_controls",
+      "bots",
+      "agreement",
+      "desync_v1",
+      "peer_control"
+    ]
+  }
+}

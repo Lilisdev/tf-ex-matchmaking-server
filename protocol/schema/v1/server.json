@@ -1,0 +1,156 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tfnet.invalid/schema/v1/server.json",
+  "title": "v1 server -> client messages (v0 + extensions)",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/HelloAck"
+    },
+    {
+      "$ref": "#/$defs/AgreementMismatch"
+    },
+    {
+      "$ref": "#/$defs/DesyncVerdict"
+    },
+    {
+      "$ref": "#/$defs/PeerControl"
+    },
+    {
+      "$ref": "../v0/server.json"
+    }
+  ],
+  "$defs": {
+    "HelloAck": {
+      "type": "object",
+      "properties": {
+        "HelloAck": {
+          "type": "object",
+          "properties": {
+            "proto": {
+              "type": "string"
+            },
+            "features": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "proto",
+            "features"
+          ]
+        }
+      },
+      "required": [
+        "HelloAck"
+      ],
+      "additionalProperties": false
+    },
+    "AgreementMismatch": {
+      "type": "object",
+      "properties": {
+        "AgreementMismatch": {
+          "type": "object",
+          "properties": {
+            "seat": {
+              "type": "integer"
+            },
+            "reason": {
+              "enum": [
+                "NET_MISMATCH",
+                "SCHEMA_MISMATCH",
+                "MOD_MISMATCH",
+                "DLL_MISMATCH",
+                "CONTENT_MISMATCH",
+                "PLATFORM_MISMATCH",
+                "VERSION_MISMATCH"
+              ]
+            },
+            "diff": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          },
+          "required": [
+            "seat",
+            "reason",
+            "diff"
+          ]
+        }
+      },
+      "required": [
+        "AgreementMismatch"
+      ],
+      "additionalProperties": false
+    },
+    "DesyncVerdict": {
+      "type": "object",
+      "properties": {
+        "DesyncVerdict": {
+          "type": "object",
+          "properties": {
+            "match": {
+              "$ref": "agreement.json#/$defs/MatchId"
+            },
+            "frame": {
+              "type": "integer"
+            },
+            "action": {
+              "enum": [
+                "resync",
+                "abort",
+                "drop"
+              ]
+            },
+            "authority_seat": {
+              "type": "integer"
+            },
+            "drop_seats": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              }
+            }
+          },
+          "required": [
+            "match",
+            "frame",
+            "action"
+          ]
+        }
+      },
+      "required": [
+        "DesyncVerdict"
+      ],
+      "additionalProperties": false
+    },
+    "PeerControl": {
+      "type": "object",
+      "properties": {
+        "PeerControl": {
+          "type": "object",
+          "properties": {
+            "from_seat": {
+              "type": "integer"
+            },
+            "data": {
+              "type": "string",
+              "contentEncoding": "base64"
+            }
+          },
+          "required": [
+            "from_seat",
+            "data"
+          ]
+        }
+      },
+      "required": [
+        "PeerControl"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "SetSeatClosed": {
+    "seat": 3,
+    "closed": true
+  }
+}

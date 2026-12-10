@@ -1,0 +1,9 @@
+{
+  "UdpDatagram": {
+    "kind": "game-upstream",
+    "hex": "02f0debc9a7856341201c0ffee",
+    "token": 1311768467463790320,
+    "dst": 1,
+    "payload_hex": "c0ffee"
+  }
+}

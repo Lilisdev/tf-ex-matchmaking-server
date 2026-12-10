@@ -1,0 +1,6 @@
+{
+  "RankedConfirm": {
+    "seconds": 10,
+    "is_decline_free": false
+  }
+}

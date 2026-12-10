@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tfnet.invalid/schema/v0/relay-event.json",
+  "title": "Relay control events, server -> client, on /relay/room/:room_id?peer=<uuid> (WebSocket text). Rust: src/relay/mod.rs ConnectionEvent",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "Welcome": {
+          "type": "object",
+          "properties": {
+            "token": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "udp_port": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "token",
+            "udp_port"
+          ]
+        }
+      },
+      "required": [
+        "Welcome"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "UdpConfirmed": {
+          "type": "object",
+          "properties": {}
+        }
+      },
+      "required": [
+        "UdpConfirmed"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "PeerConnected": {
+          "type": "object",
+          "properties": {
+            "peer": {
+              "type": "string"
+            },
+            "id": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            }
+          },
+          "required": [
+            "peer",
+            "id"
+          ]
+        }
+      },
+      "required": [
+        "PeerConnected"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "PeerDisconnected": {
+          "type": "object",
+          "properties": {
+            "peer": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "peer"
+          ]
+        }
+      },
+      "required": [
+        "PeerDisconnected"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "SpectatorsFull": {
+          "type": "object",
+          "properties": {}
+        }
+      },
+      "required": [
+        "SpectatorsFull"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}

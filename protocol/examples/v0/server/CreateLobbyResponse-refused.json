@@ -1,0 +1,7 @@
+{
+  "CreateLobbyResponse": {
+    "success": false,
+    "message": "No room left for another player",
+    "lobby": null
+  }
+}
