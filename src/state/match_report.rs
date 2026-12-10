@@ -93,7 +93,8 @@ impl AppState {
                 .map(|p| (p.seat(), p.addr(), p.name()))
                 .collect();
 
-            if seated.len() < 2 {
+            // Hyperfold: a Quick Play bot match has one device, its report is the result.
+            if seated.len() < 2 && !(lobby.is_bot_match() && seated.len() == 1) {
                 return;
             }
 

@@ -5,6 +5,7 @@ use rand::Rng;
 use serde::{Deserialize, Serialize};
 use tracing::error;
 
+use crate::identity::public_name;
 use crate::constants::{MAX_LOCAL_PLAYERS, MAX_PLAYERS, SERIES_TEAM_SIZE, TEAM_DEATHMATCH_MODE};
 use crate::services::geoip::Location;
 use crate::state::connectivity::{peers_of, Connectivity, ConnectivityUpdate, PeerPair};
@@ -71,6 +72,16 @@ pub struct RankedSeat {
     pub rating: i32,
     pub provisional: bool,
     pub delta: Option<i32>,
+    /// Hyperfold: a bot seat (fixed reference rating, never updated).
+    #[serde(default)]
+    pub bot: bool,
+}
+
+/// Hyperfold: a Quick Play bot's fixed reference rating, by seat.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct QuickPlayBot {
+    pub seat: usize,
+    pub rating: i32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -114,6 +125,9 @@ pub struct Lobby {
     /// Hyperfold: the code kept while the lobby is OFF (no code, nobody joins).
     #[serde(skip)]
     kept_code: Option<String>,
+    /// Hyperfold: the fixed ratings of the bots the server seated in this Quick Play lobby.
+    #[serde(skip)]
+    quick_play_bots: Vec<QuickPlayBot>,
     #[serde(skip)]
     origin: Option<Location>,
     #[serde(skip)]
@@ -449,6 +463,46 @@ impl Lobby {
         }
     }
 
+    /// Hyperfold: seats a Quick Play bot (a ready bot of the host's device) with a fixed rating.
+    pub fn add_quick_play_bot(&mut self, seat: usize, rating: i32) -> Result<(), String> {
+        self.add_bot(seat)?;
+        if let Some(bot) = self.players.iter_mut().find(|p| p.seat == seat) {
+            bot.ready = true;
+        }
+        self.quick_play_bots.retain(|b| b.seat != seat);
+        self.quick_play_bots.push(QuickPlayBot { seat, rating });
+        Ok(())
+    }
+
+    /// A Quick Play match the server made against a bot (nobody else joins it).
+    pub fn is_bot_match(&self) -> bool {
+        !self.quick_play_bots.is_empty()
+    }
+
+    /// Bots are always ready (their device's player readies only itself).
+    pub fn ready_bots(&mut self) {
+        for p in self.players.iter_mut().filter(|p| p.is_bot()) {
+            p.ready = true;
+        }
+    }
+
+    /// Seats of bots with their fixed rating (bots the host added itself rate `default_rating`).
+    pub fn bot_ratings(&self, default_rating: i32) -> Vec<QuickPlayBot> {
+        self.players
+            .iter()
+            .filter(|p| p.is_bot())
+            .map(|p| QuickPlayBot {
+                seat: p.seat,
+                rating: self
+                    .quick_play_bots
+                    .iter()
+                    .find(|b| b.seat == p.seat)
+                    .map(|b| b.rating)
+                    .unwrap_or(default_rating),
+            })
+            .collect()
+    }
+
     pub fn secs_since_membership_change(&self) -> u64 {
         self.membership_changed_at
             .map(|at| at.elapsed().as_secs())
@@ -566,7 +620,7 @@ impl Lobby {
         let name = if p.is_guest() {
             std::mem::take(&mut p.name)
         } else {
-            player.name.clone()
+            public_name(&player.name)
         };
 
         *p = Player {
@@ -959,7 +1013,7 @@ fn neutral_team() -> i32 {
 impl Player {
     pub fn new(name: String, addr: String, room_peer_id: String, is_host: bool) -> Self {
         Self {
-            name,
+            name: public_name(&name),
             addr,
             archer_index: 0,
             archer_alt_index: 0,
@@ -990,6 +1044,11 @@ impl Player {
 
     pub fn is_guest(&self) -> bool {
         self.local_index > 0
+    }
+
+    /// A lobby bot (AddBot or a Quick Play bot): a guest of its device named BOT.
+    pub fn is_bot(&self) -> bool {
+        self.is_guest() && self.name == BOT_NAME
     }
 
     pub fn guest_from(owner: &Player, local_index: usize) -> Self {
@@ -1027,6 +1086,11 @@ impl Player {
 
     pub fn name(&self) -> String {
         self.name.clone()
+    }
+
+    /// A name sent by a client is shown without a Hyperfold secret (`LILI#14a67b` -> `LILI`).
+    pub fn hide_secret_in_name(&mut self) {
+        self.name = public_name(&self.name);
     }
 
     pub fn is_host(&self) -> bool {
@@ -1071,7 +1135,7 @@ impl LobbyBuilder {
     }
 
     pub fn name(mut self, name: String) -> Self {
-        self.name = Some(name);
+        self.name = Some(public_name(&name));
         self
     }
 
@@ -1148,6 +1212,7 @@ impl LobbyBuilder {
             host_editing: false,
             closed_seats: vec![],
             kept_code: None,
+            quick_play_bots: vec![],
             origin: self.origin,
             membership_changed_at: None,
             all_ready_since: None,

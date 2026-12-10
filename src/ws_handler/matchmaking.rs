@@ -27,6 +27,7 @@ use crate::{
     msg::{ClientMsg, ServerMsg},
     state::{
         lobby::{Departure, Lobby},
+        quickplay::Opponents,
         AppState, QuickPlayOutcome,
     },
     telemetry,
@@ -379,8 +380,10 @@ pub async fn handle_socket(
                         name,
                         is_wide,
                         local_players,
+                        opponents,
                     } => {
-                        info!("{who} entered the quickplay queue (wide: {is_wide}, local players: {local_players})");
+                        info!("{who} entered the quickplay queue (wide: {is_wide}, local players: {local_players}, opponents: {opponents})");
+                        let opponents = Opponents::parse(&opponents);
 
                         cloned_state_recv
                             .ranking()
@@ -389,7 +392,7 @@ pub async fn handle_socket(
                         cloned_state_recv.leave_stale_lobbies(ip, None).await;
 
                         let outcome = cloned_state_recv
-                            .enter_quick_play(ip, name, is_wide, local_players)
+                            .enter_quick_play(ip, name, is_wide, local_players, opponents)
                             .await;
 
                         let outcome_label = match &outcome {

@@ -197,6 +197,10 @@ pub enum ClientMsg {
         is_wide: bool,
         #[serde(default = "default_local_player")]
         local_players: usize,
+        /// Hyperfold: "humans" (default, never a bot), "bots" (a bot at once) or "any" (a bot
+        /// after `QP_BOT_AFTER_SECS` without a human).
+        #[serde(default = "default_opponents")]
+        opponents: String,
     },
     ExitQuickPlay {},
     EnterRanked {
@@ -267,6 +271,8 @@ pub struct LeaderboardEntry {
     pub name: String,
     pub rating: i32,
     pub matches: i64,
+    /// Hyperfold Quick Play: fewer than 10 rated matches.
+    pub provisional: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -282,6 +288,12 @@ pub struct PlayerProfile {
     pub rank: Option<u32>,
     pub rating: Option<i32>,
     pub series: Option<i64>,
+    /// Hyperfold Quick Play: fewer than 10 rated matches.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provisional: Option<bool>,
+    /// Hyperfold Quick Play: rated matches played.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub matches: Option<i64>,
     #[serde(flatten)]
     pub history: PlayerHistory,
 }
@@ -343,4 +355,8 @@ pub struct PlayerHistory {
 
 fn default_local_player() -> usize {
     1
+}
+
+fn default_opponents() -> String {
+    "humans".to_string()
 }

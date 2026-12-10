@@ -21,6 +21,37 @@ use super::{
 
 pub const WIDER_SET_MOD_NAME: &str = "Teuria.WiderSet";
 
+/// Hyperfold: seconds an "any" searcher waits alone before a bot joins (env `QP_BOT_AFTER_SECS`).
+pub const QP_BOT_AFTER_SECS: u64 = 20;
+
+/// Hyperfold: who a Quick Play search may meet (`EnterQuickPlay.opponents`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Opponents {
+    /// Other players only (the default; old clients send nothing).
+    Humans,
+    /// A bot at once.
+    Bots,
+    /// Other players, or a bot after `QP_BOT_AFTER_SECS` alone.
+    Any,
+}
+
+impl Opponents {
+    pub fn parse(value: &str) -> Self {
+        match value.to_ascii_lowercase().as_str() {
+            "bots" => Self::Bots,
+            "any" => Self::Any,
+            _ => Self::Humans,
+        }
+    }
+}
+
+pub fn bot_after_secs() -> u64 {
+    std::env::var("QP_BOT_AFTER_SECS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(QP_BOT_AFTER_SECS)
+}
+
 #[derive(Debug, Clone)]
 pub struct QuickplayQueued {
     pub addr: SocketAddr,
@@ -28,6 +59,7 @@ pub struct QuickplayQueued {
     pub location: Location,
     pub is_wide: bool,
     pub local_players: usize,
+    pub opponents: Opponents,
     pub queued_at: Instant,
 }
 
@@ -91,7 +123,10 @@ impl AppState {
         name: String,
         is_wide: bool,
         local_players: usize,
+        opponents: Opponents,
     ) -> QuickPlayOutcome {
+        let name = crate::identity::public_name(&name);
+
         if self.is_draining() {
             return QuickPlayOutcome::Failed {
                 message: SERVER_UPDATED_MESSAGE.to_string(),
@@ -131,6 +166,26 @@ impl AppState {
 
         queue.retain(|q| q.addr != addr);
 
+        if opponents == Opponents::Bots {
+            let searcher = QuickplayQueued {
+                addr,
+                name,
+                location,
+                is_wide,
+                local_players,
+                opponents,
+                queued_at: Instant::now(),
+            };
+
+            return match self.make_bot_match(&searcher, &mut lobbies).await {
+                Ok((lobby, room_peer_id)) => QuickPlayOutcome::Seated {
+                    lobby,
+                    room_peer_id,
+                },
+                Err(message) => QuickPlayOutcome::Failed { message },
+            };
+        }
+
         if let Some(lobby) =
             Self::nearest_open_quick_play(&mut lobbies, &location, is_wide, local_players)
         {
@@ -149,7 +204,11 @@ impl AppState {
         let partner_index = queue
             .iter()
             .enumerate()
-            .filter(|(_, q)| q.is_wide == is_wide && q.local_players + local_players <= MAX_PLAYERS)
+            .filter(|(_, q)| {
+                q.is_wide == is_wide
+                    && q.local_players + local_players <= MAX_PLAYERS
+                    && q.opponents != Opponents::Bots
+            })
             .min_by_key(|(_, q)| q.location.distance_to(location.clone()) as i64)
             .map(|(index, _)| index);
 
@@ -175,6 +234,7 @@ impl AppState {
                     location,
                     is_wide,
                     local_players,
+                    opponents,
                     queued_at: Instant::now(),
                 });
 
@@ -211,15 +271,6 @@ impl AppState {
             host.set_seat(0);
             let owner = host.clone();
 
-            let mods = if is_wide {
-                vec![lobby::Mod::new(
-                    WIDER_SET_MOD_NAME.to_string(),
-                    HashMap::from([("IsWide".to_string(), "True".to_string())]),
-                )]
-            } else {
-                vec![]
-            };
-
             let mut lobby = LobbyBuilder::new()
                 .name("QUICK PLAY".to_string())
                 .room_id(room_id)
@@ -234,7 +285,7 @@ impl AppState {
                 .players(vec![host])
                 .kind(LobbyKind::QuickPlay)
                 .origin(Some(partner.location.clone()))
-                .mods(mods)
+                .mods(quick_play_mods(is_wide))
                 .is_report_enabled(self.reports.is_some())
                 .build();
 
@@ -268,10 +319,149 @@ impl AppState {
             location,
             is_wide,
             local_players,
+            opponents,
             queued_at: Instant::now(),
         });
 
         QuickPlayOutcome::Queued(QueueCounts::of(&queue))
+    }
+
+    /// Hyperfold: a Quick Play match against a bot. The searcher's device is the host and plays
+    /// the bot (a lobby bot, as AddBot) on the seat after its own players; the bot's fixed rating
+    /// is the one of `BOT_LADDER` nearest to the searcher's rating. Nobody else joins it.
+    async fn make_bot_match(
+        &self,
+        searcher: &QuickplayQueued,
+        lobbies: &mut Vec<Lobby>,
+    ) -> Result<(Lobby, String), String> {
+        if searcher.local_players + 1 > MAX_PLAYERS {
+            return Err("No seat left for a bot".to_string());
+        }
+
+        let room_id = uuid::Uuid::new_v4().to_string();
+
+        let (peer_id, player_id) = {
+            let mut clients = self.clients.lock().await;
+            let client = clients
+                .iter_mut()
+                .find(|((ipv4, ipv6), _)| *ipv4 == searcher.addr || *ipv6 == Some(searcher.addr))
+                .map(|(_, client)| client)
+                .ok_or("Client not found".to_string())?;
+
+            client.room = Some(Room::new(room_id.clone()));
+            client.name = searcher.name.clone();
+
+            (
+                client.peer_id(room_id.clone()).unwrap(),
+                client.player_id.clone(),
+            )
+        };
+
+        let rating = player_id
+            .and_then(|id| self.ranking.quick_play_rating(&id))
+            .unwrap_or(crate::glicko::START_RATING);
+        let bot_rating = crate::quickplay_ranking::nearest_bot_rating(rating);
+
+        let mut host = Player::new(
+            searcher.name.clone(),
+            searcher.addr.to_string(),
+            peer_id.clone(),
+            true,
+        );
+        host.set_seat(0);
+        let owner = host.clone();
+
+        let mut lobby = LobbyBuilder::new()
+            .name("QUICK PLAY".to_string())
+            .room_id(room_id)
+            .max_players(searcher.local_players + 1)
+            .game_data(GameData {
+                map_id: -1,
+                mode: 3,
+                match_length: 2,
+                variants: vec![],
+                seed: rand::thread_rng().gen_range(0..100000),
+                best_of: 0,
+            })
+            .players(vec![host])
+            .kind(LobbyKind::QuickPlay)
+            .origin(Some(searcher.location.clone()))
+            .mods(quick_play_mods(searcher.is_wide))
+            .is_report_enabled(self.reports.is_some())
+            .build();
+
+        lobby.add_guests(&owner, searcher.local_players);
+        lobby.add_quick_play_bot(searcher.local_players, bot_rating)?;
+        {
+            let clients = self.clients.lock().await;
+            self.refresh_quick_play_seats(&mut lobby, &clients);
+        }
+
+        lobbies.push(lobby.clone());
+
+        histogram!(telemetry::QUICKPLAY_WAIT_SECONDS)
+            .record(searcher.queued_at.elapsed().as_secs_f64());
+        info!(
+            "Quickplay bot match {} : {} vs BOT {}",
+            lobby.room_id(),
+            searcher.addr,
+            bot_rating
+        );
+
+        Ok((lobby, peer_id))
+    }
+
+    /// Hyperfold: "any" searchers alone for `QP_BOT_AFTER_SECS` get a bot match.
+    async fn match_waiting_searchers_with_bots(&self) {
+        let after = bot_after_secs();
+        let mut matched: Vec<(String, Lobby, String)> = vec![];
+
+        {
+            let mut queue = self.queues.quick_play.lock().await;
+            let mut lobbies = self.lobbies.lock().await;
+
+            let waiting: Vec<QuickplayQueued> = queue.drain(..).collect();
+            let mut remaining: Vec<QuickplayQueued> = vec![];
+
+            for queued in waiting {
+                if queued.opponents == Opponents::Any
+                    && queued.queued_at.elapsed().as_secs() >= after
+                {
+                    match self.make_bot_match(&queued, &mut lobbies).await {
+                        Ok((lobby, peer)) => {
+                            matched.push((queued.addr.to_string(), lobby, peer));
+                            continue;
+                        }
+                        Err(err) => info!("No bot match for {} : {}", queued.addr, err),
+                    }
+                }
+                remaining.push(queued);
+            }
+
+            *queue = remaining;
+        }
+
+        for (addr, lobby, peer) in matched {
+            self.send_msg_to_addrs(
+                &[addr],
+                ServerMsg::QuickPlayMatchFound {
+                    lobby,
+                    room_peer_id: peer,
+                },
+            )
+            .await;
+        }
+    }
+
+    /// Hyperfold: shows the seats' Quick Play ratings (`Lobby.RankedSeats`) on a Quick Play lobby.
+    pub(super) fn refresh_quick_play_seats(
+        &self,
+        lobby: &mut Lobby,
+        clients: &HashMap<super::IpV4V6, super::client::Client>,
+    ) {
+        if lobby.kind() == LobbyKind::QuickPlay {
+            lobby.set_ranked_seats(self.ranking.quick_play_seats(lobby, clients));
+        }
     }
 
     pub async fn exit_quick_play(&self, addr: SocketAddr) -> QueueCounts {
@@ -292,6 +482,7 @@ impl AppState {
             .iter_mut()
             .filter(|l| {
                 l.kind() == LobbyKind::QuickPlay
+                    && !l.is_bot_match()
                     && !l.in_game()
                     && l.free_seats() >= local_players
                     && lobby_is_wide(l) == is_wide
@@ -309,6 +500,7 @@ impl AppState {
         }
 
         self.drain_queue_into_open_lobbies().await;
+        self.match_waiting_searchers_with_bots().await;
         self.auto_start_quick_play_lobbies().await;
         self.push_queue_status().await;
     }
@@ -384,6 +576,7 @@ impl AppState {
 
         {
             let mut lobbies = self.lobbies.lock().await;
+            let clients = self.clients.lock().await;
 
             for lobby in lobbies.iter_mut() {
                 if lobby.kind() != LobbyKind::QuickPlay
@@ -393,9 +586,24 @@ impl AppState {
                     continue;
                 }
 
+                if lobby.is_bot_match() {
+                    lobby.ready_bots();
+                }
+
                 let Some(secs_since_all_ready) = lobby.secs_since_all_ready() else {
                     continue;
                 };
+
+                // Hyperfold: a bot match has one device; it starts once its player is ready.
+                if lobby.is_bot_match() {
+                    if lobby.end_game_choice().is_none() {
+                        lobby.initialize_end_game_choice();
+                    }
+                    lobby.set_in_game(true);
+                    self.refresh_quick_play_seats(lobby, &clients);
+                    started.push(lobby.clone());
+                    continue;
+                }
 
                 if !should_auto_start(
                     lobby.peer_count(),
@@ -413,12 +621,21 @@ impl AppState {
                 }
 
                 lobby.set_in_game(true);
+                self.refresh_quick_play_seats(lobby, &clients);
                 started.push(lobby.clone());
             }
         }
 
         for lobby in started {
             info!("Auto starting quickplay lobby {}", lobby.room_id());
+
+            self.send_msg_to_lobby(
+                lobby.clone(),
+                ServerMsg::LobbyUpdate {
+                    lobby: lobby.clone(),
+                },
+            )
+            .await;
 
             counter!(telemetry::MATCHES_STARTED_TOTAL, "kind" => telemetry::kind_label(lobby.kind()), "trigger" => "auto")
                 .increment(1);
@@ -455,6 +672,17 @@ impl AppState {
     }
 }
 
+fn quick_play_mods(is_wide: bool) -> Vec<lobby::Mod> {
+    if is_wide {
+        vec![lobby::Mod::new(
+            WIDER_SET_MOD_NAME.to_string(),
+            HashMap::from([("IsWide".to_string(), "True".to_string())]),
+        )]
+    } else {
+        vec![]
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -484,7 +712,7 @@ mod tests {
         let state = state_with_clients(&[first, second, third]).await;
 
         let queued = state
-            .enter_quick_play(first, "first".to_string(), false, 1)
+            .enter_quick_play(first, "first".to_string(), false, 1, Opponents::Humans)
             .await;
         assert!(matches!(
             queued,
@@ -495,7 +723,7 @@ mod tests {
         ));
 
         let paired = state
-            .enter_quick_play(second, "second".to_string(), false, 1)
+            .enter_quick_play(second, "second".to_string(), false, 1, Opponents::Humans)
             .await;
         let QuickPlayOutcome::Paired {
             lobby,
@@ -518,7 +746,7 @@ mod tests {
         assert!(state.get_lobbies(first).await.is_empty());
 
         let seated = state
-            .enter_quick_play(third, "third".to_string(), false, 1)
+            .enter_quick_play(third, "third".to_string(), false, 1, Opponents::Humans)
             .await;
         let QuickPlayOutcome::Seated { lobby, .. } = seated else {
             panic!("expected a seat in the open lobby");
@@ -534,10 +762,10 @@ mod tests {
         let state = state_with_clients(&[first, second]).await;
 
         state
-            .enter_quick_play(first, "first".to_string(), false, 1)
+            .enter_quick_play(first, "first".to_string(), false, 1, Opponents::Humans)
             .await;
         state
-            .enter_quick_play(second, "second".to_string(), false, 1)
+            .enter_quick_play(second, "second".to_string(), false, 1, Opponents::Humans)
             .await;
 
         state
@@ -562,10 +790,10 @@ mod tests {
         let state = state_with_clients(&[first, second]).await;
 
         state
-            .enter_quick_play(first, "first".to_string(), false, 1)
+            .enter_quick_play(first, "first".to_string(), false, 1, Opponents::Humans)
             .await;
         let requeued = state
-            .enter_quick_play(first, "first".to_string(), false, 1)
+            .enter_quick_play(first, "first".to_string(), false, 1, Opponents::Humans)
             .await;
         assert!(matches!(
             requeued,
@@ -578,14 +806,14 @@ mod tests {
         assert_eq!(state.exit_quick_play(first).await, QueueCounts::default());
 
         state
-            .enter_quick_play(first, "first".to_string(), false, 1)
+            .enter_quick_play(first, "first".to_string(), false, 1, Opponents::Humans)
             .await;
         state
-            .enter_quick_play(second, "second".to_string(), false, 1)
+            .enter_quick_play(second, "second".to_string(), false, 1, Opponents::Humans)
             .await;
 
         let in_lobby = state
-            .enter_quick_play(first, "first".to_string(), false, 1)
+            .enter_quick_play(first, "first".to_string(), false, 1, Opponents::Humans)
             .await;
         assert!(matches!(in_lobby, QuickPlayOutcome::Failed { .. }));
     }
@@ -598,7 +826,7 @@ mod tests {
         let state = state_with_clients(&[first, second, third]).await;
 
         let queued = state
-            .enter_quick_play(first, "first".to_string(), true, 1)
+            .enter_quick_play(first, "first".to_string(), true, 1, Opponents::Humans)
             .await;
         assert!(matches!(
             queued,
@@ -609,7 +837,7 @@ mod tests {
         ));
 
         let still_queued = state
-            .enter_quick_play(second, "second".to_string(), false, 1)
+            .enter_quick_play(second, "second".to_string(), false, 1, Opponents::Humans)
             .await;
         assert!(matches!(
             still_queued,
@@ -620,7 +848,7 @@ mod tests {
         ));
 
         let paired = state
-            .enter_quick_play(third, "third".to_string(), true, 1)
+            .enter_quick_play(third, "third".to_string(), true, 1, Opponents::Humans)
             .await;
         let QuickPlayOutcome::Paired {
             lobby,
@@ -643,10 +871,10 @@ mod tests {
         let state = state_with_clients(&[first, second]).await;
 
         state
-            .enter_quick_play(first, "first".to_string(), false, 1)
+            .enter_quick_play(first, "first".to_string(), false, 1, Opponents::Humans)
             .await;
         state
-            .enter_quick_play(second, "second".to_string(), false, 1)
+            .enter_quick_play(second, "second".to_string(), false, 1, Opponents::Humans)
             .await;
 
         state.quick_play_tick().await;
@@ -696,11 +924,11 @@ mod tests {
         let state = state_with_clients(&[trio, duo, solo]).await;
 
         state
-            .enter_quick_play(trio, "trio".to_string(), false, 3)
+            .enter_quick_play(trio, "trio".to_string(), false, 3, Opponents::Humans)
             .await;
 
         let still_queued = state
-            .enter_quick_play(duo, "duo".to_string(), false, 2)
+            .enter_quick_play(duo, "duo".to_string(), false, 2, Opponents::Humans)
             .await;
         assert!(matches!(
             still_queued,
@@ -711,7 +939,7 @@ mod tests {
         ));
 
         let paired = state
-            .enter_quick_play(solo, "solo".to_string(), false, 1)
+            .enter_quick_play(solo, "solo".to_string(), false, 1, Opponents::Humans)
             .await;
         let QuickPlayOutcome::Paired {
             lobby,
@@ -726,5 +954,226 @@ mod tests {
         assert_eq!(lobby.players().len(), 4);
         assert_eq!(lobby.peer_count(), 2);
         assert_eq!(lobby.players().iter().filter(|p| p.is_guest()).count(), 2);
+    }
+
+    fn ranked_state_addrs(n: u8) -> Vec<SocketAddr> {
+        (1..=n).map(test_addr).collect()
+    }
+
+    async fn ranked_state(addrs: &[SocketAddr]) -> (AppState, std::sync::Arc<crate::quickplay_ranking::QuickPlayRanking>) {
+        let ranking = std::sync::Arc::new(crate::quickplay_ranking::QuickPlayRanking::in_memory());
+        let state = state_with_clients(addrs).await.with_ranking(ranking.clone());
+        (state, ranking)
+    }
+
+    fn backdate_queue(queue: &mut [QuickplayQueued], secs: u64) {
+        for q in queue.iter_mut() {
+            q.queued_at = Instant::now()
+                .checked_sub(std::time::Duration::from_secs(secs))
+                .unwrap();
+        }
+    }
+
+    #[test]
+    fn opponents_default_to_humans() {
+        assert_eq!(Opponents::parse("bots"), Opponents::Bots);
+        assert_eq!(Opponents::parse("ANY"), Opponents::Any);
+        assert_eq!(Opponents::parse("humans"), Opponents::Humans);
+        assert_eq!(Opponents::parse(""), Opponents::Humans);
+
+        let msg: crate::msg::ClientMsg =
+            serde_json::from_str(r#"{"EnterQuickPlay":{"name":"A","is_wide":false}}"#).unwrap();
+        assert!(matches!(
+            msg,
+            crate::msg::ClientMsg::EnterQuickPlay { ref opponents, .. } if opponents == "humans"
+        ));
+    }
+
+    #[tokio::test]
+    async fn bot_joins_an_any_searcher_after_the_wait() {
+        let addrs = ranked_state_addrs(1);
+        let (state, _) = ranked_state(&addrs).await;
+
+        let queued = state
+            .enter_quick_play(addrs[0], "solo".to_string(), false, 1, Opponents::Any)
+            .await;
+        assert!(matches!(queued, QuickPlayOutcome::Queued(_)));
+
+        state.quick_play_tick().await;
+        assert!(state.lobbies.lock().await.is_empty(), "no bot before the wait");
+
+        backdate_queue(&mut state.queues.quick_play.lock().await, bot_after_secs());
+        state.quick_play_tick().await;
+
+        assert!(state.queues.quick_play.lock().await.is_empty());
+        let lobbies = state.lobbies.lock().await;
+        let lobby = lobbies.first().expect("a bot match");
+        assert_eq!(lobby.kind(), LobbyKind::QuickPlay);
+        assert!(lobby.is_bot_match());
+        assert_eq!(lobby.players().len(), 2);
+        assert!(lobby.players().iter().any(|p| p.is_bot() && p.addr() == addrs[0].to_string()));
+        assert!(lobby
+            .ranked_seats()
+            .iter()
+            .any(|s| s.bot && s.rating == 1500 && s.seat == 1));
+    }
+
+    #[tokio::test]
+    async fn humans_searcher_never_gets_a_bot() {
+        let addrs = ranked_state_addrs(1);
+        let (state, _) = ranked_state(&addrs).await;
+
+        state
+            .enter_quick_play(addrs[0], "solo".to_string(), false, 1, Opponents::Humans)
+            .await;
+        backdate_queue(&mut state.queues.quick_play.lock().await, 10 * bot_after_secs() + 60);
+        state.quick_play_tick().await;
+
+        assert!(state.lobbies.lock().await.is_empty());
+        assert_eq!(state.queues.quick_play.lock().await.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn bots_searcher_gets_a_bot_at_once_and_nobody_joins_it() {
+        let addrs = ranked_state_addrs(2);
+        let (state, _) = ranked_state(&addrs).await;
+
+        let outcome = state
+            .enter_quick_play(addrs[0], "solo".to_string(), false, 1, Opponents::Bots)
+            .await;
+        let QuickPlayOutcome::Seated { lobby, .. } = outcome else {
+            panic!("expected a bot match at once");
+        };
+        assert!(lobby.is_bot_match());
+        assert_eq!(lobby.max_players(), 2);
+
+        let other = state
+            .enter_quick_play(addrs[1], "other".to_string(), false, 1, Opponents::Humans)
+            .await;
+        assert!(matches!(other, QuickPlayOutcome::Queued(_)));
+    }
+
+    #[tokio::test]
+    async fn bot_match_starts_on_ready_and_rates_the_human_by_half() {
+        let addrs = ranked_state_addrs(1);
+        let (state, ranking) = ranked_state(&addrs).await;
+        state
+            .identify_client(addrs[0], "hf:LILI#14a67b".to_string(), "LILI".to_string())
+            .await
+            .unwrap();
+
+        state
+            .enter_quick_play(addrs[0], "LILI".to_string(), false, 1, Opponents::Bots)
+            .await;
+        {
+            let mut lobbies = state.lobbies.lock().await;
+            lobbies.first_mut().unwrap().set_all_ready();
+        }
+        state.quick_play_tick().await;
+        assert!(state.lobbies.lock().await.first().unwrap().in_game());
+
+        state
+            .handle_match_report(addrs[0], 0, None, None, None, None, None)
+            .await;
+
+        let rating = ranking.rating_of("hf:LILI#14a67b").unwrap();
+        let full = crate::glicko::Glicko::default().updated(&[crate::glicko::GameResult {
+            opponent_rating: 1500.0,
+            opponent_rd: crate::quickplay_ranking::BOT_RD,
+            score: 1.0,
+        }]);
+        assert!((rating.glicko.rating - (1500.0 + (full.rating - 1500.0) / 2.0)).abs() < 1e-9);
+        assert_eq!(rating.matches, 1);
+
+        let lobbies = state.lobbies.lock().await;
+        let seats = lobbies.first().unwrap().ranked_seats().to_vec();
+        let human = seats.iter().find(|s| s.seat == 0).unwrap();
+        let bot = seats.iter().find(|s| s.seat == 1).unwrap();
+        assert!(human.delta.unwrap() > 0 && human.provisional && !human.bot);
+        assert_eq!((bot.rating, bot.delta, bot.bot), (1500, None, true));
+    }
+
+    #[tokio::test]
+    async fn hf_secret_never_reaches_other_clients() {
+        let addrs = ranked_state_addrs(2);
+        let (state, _) = ranked_state(&addrs).await;
+        state
+            .identify_client(addrs[0], "hf:LILI#14a67b".to_string(), "LILI#14a67b".to_string())
+            .await
+            .unwrap();
+        state
+            .identify_client(addrs[1], "hf:BOB#zz9zz9".to_string(), "BOB".to_string())
+            .await
+            .unwrap();
+        assert!(state
+            .identify_client(addrs[1], "hf:BOB#ZZ".to_string(), "BOB".to_string())
+            .await
+            .is_err());
+
+        state
+            .enter_quick_play(addrs[0], "LILI#14a67b".to_string(), false, 1, Opponents::Humans)
+            .await;
+        let QuickPlayOutcome::Paired { lobby, .. } = state
+            .enter_quick_play(addrs[1], "BOB#zz9zz9".to_string(), false, 1, Opponents::Humans)
+            .await
+        else {
+            panic!("expected a pair");
+        };
+
+        let mut sent: Vec<String> = vec![serde_json::to_string(&ServerMsg::QuickPlayMatchFound {
+            lobby,
+            room_peer_id: String::new(),
+        })
+        .unwrap()];
+
+        {
+            let mut lobbies = state.lobbies.lock().await;
+            let lobby = lobbies.first_mut().unwrap();
+            lobby.set_all_ready();
+            lobby.set_in_game(true);
+        }
+        state.handle_match_report(addrs[0], 1, None, None, None, None, None).await;
+        state.handle_match_report(addrs[1], 1, None, None, None, None, None).await;
+
+        let lobby = state.lobbies.lock().await.first().unwrap().clone();
+        assert_eq!(lobby.ranked_seats().len(), 2);
+        sent.push(serde_json::to_string(&ServerMsg::LobbyUpdate { lobby }).unwrap());
+        let view = state.leaderboard_for(addrs[1]).await.unwrap();
+        sent.push(
+            serde_json::to_string(&ServerMsg::Leaderboard {
+                entries: view.entries,
+                own: view.own,
+                around: view.around,
+                total: view.total,
+            })
+            .unwrap(),
+        );
+        let profile = state.player_profile_for(addrs[1], Some(2)).await;
+        sent.push(serde_json::to_string(&ServerMsg::PlayerProfile { rank: Some(2), profile }).unwrap());
+
+        for json in &sent {
+            assert!(!json.contains("14a67b"), "{json}");
+            assert!(!json.contains("zz9zz9"), "{json}");
+            assert!(!json.contains("hf:"), "{json}");
+        }
+        assert!(sent[1].contains("\"LILI\"") && sent[1].contains("\"BOB\""));
+        assert!(sent[2].contains("\"rank\":2,\"name\":\"LILI\""), "{}", sent[2]);
+    }
+
+    #[tokio::test]
+    async fn own_profile_works_for_hf_ids() {
+        let addrs = ranked_state_addrs(1);
+        let (state, _) = ranked_state(&addrs).await;
+        state
+            .identify_client(addrs[0], "hf:LILI#14a67b".to_string(), "LILI".to_string())
+            .await
+            .unwrap();
+
+        let profile = state.player_profile_for(addrs[0], None).await.unwrap();
+        assert_eq!(profile.rating, Some(1500));
+        assert_eq!(profile.provisional, Some(true));
+        assert_eq!(profile.matches, Some(0));
+        let json = serde_json::to_string(&ServerMsg::PlayerProfile { rank: None, profile: Some(profile) }).unwrap();
+        assert!(json.contains("\"provisional\":true") && json.contains("\"matches\":0"));
     }
 }

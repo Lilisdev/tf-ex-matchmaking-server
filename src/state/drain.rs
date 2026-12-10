@@ -211,7 +211,7 @@ mod tests {
     use tokio::sync::mpsc::{self, Receiver};
 
     use super::*;
-    use crate::state::{lobby::LobbyKind, test_support::*, QuickPlayOutcome};
+    use crate::state::{lobby::LobbyKind, quickplay::Opponents, test_support::*, QuickPlayOutcome};
 
     async fn connect(state: &AppState, addr: SocketAddr) -> Receiver<Message<ServerMsg>> {
         let (sender, receiver) = mpsc::channel(64);
@@ -271,7 +271,7 @@ mod tests {
             SERVER_UPDATED_MESSAGE
         );
         assert!(matches!(
-            state.enter_quick_play(host, "tester".to_string(), false, 1).await,
+            state.enter_quick_play(host, "tester".to_string(), false, 1, Opponents::Humans).await,
             QuickPlayOutcome::Failed { message } if message == SERVER_UPDATED_MESSAGE
         ));
     }
@@ -284,7 +284,7 @@ mod tests {
 
         assert!(matches!(
             state
-                .enter_quick_play(player, "tester".to_string(), false, 1)
+                .enter_quick_play(player, "tester".to_string(), false, 1, Opponents::Humans)
                 .await,
             QuickPlayOutcome::Queued(_)
         ));

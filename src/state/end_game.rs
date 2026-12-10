@@ -132,6 +132,11 @@ impl AppState {
                     lobby.set_in_game(false);
                 } else {
                     lobby.set_in_game(rematch);
+                    if rematch {
+                        // Hyperfold: the next Quick Play match shows the ratings without deltas.
+                        let clients = self.clients.lock().await;
+                        self.refresh_quick_play_seats(lobby, &clients);
+                    }
                 }
             }
 

@@ -253,9 +253,7 @@ impl AppState {
         player_id: String,
         name: String,
     ) -> Result<(), String> {
-        let valid_prefix = player_id.starts_with("steam:") || player_id.starts_with("local:");
-
-        if !valid_prefix || player_id.len() > 64 {
+        if !crate::identity::is_valid_player_id(&player_id) {
             return Err(format!("Invalid player id '{}'", player_id));
         }
 
@@ -501,6 +499,7 @@ impl AppState {
         }
 
         let mut host = host_res.unwrap().clone();
+        host.hide_secret_in_name();
         client.name = host.name();
 
         host.update_addr(addr.to_string());

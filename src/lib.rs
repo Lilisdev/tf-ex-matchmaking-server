@@ -1,8 +1,11 @@
 pub mod args;
 pub mod constants;
 pub mod extensions;
+pub mod glicko;
+pub mod identity;
 pub mod jobs;
 pub mod msg;
+pub mod quickplay_ranking;
 pub mod ranking;
 pub mod relay;
 pub mod reports;

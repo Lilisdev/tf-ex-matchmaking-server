@@ -6,7 +6,7 @@ use crate::{
     msg::{LeaderboardView, PlayerProfile},
     state::{
         client::Client,
-        lobby::{Departure, Lobby},
+        lobby::{Departure, Lobby, RankedSeat},
         match_report::FinishedMatch,
         queue::QueueCounts,
         AppState, IpV4V6,
@@ -103,6 +103,20 @@ pub trait Ranking: Send + Sync + Debug {
     }
 
     async fn on_drain_start(&self, _state: &AppState) {}
+
+    /// Hyperfold: a player's Quick Play rating (picks the bot of a bot match).
+    fn quick_play_rating(&self, _player_id: &str) -> Option<f64> {
+        None
+    }
+
+    /// Hyperfold: the ratings shown on a Quick Play lobby's seats (`Lobby.RankedSeats`).
+    fn quick_play_seats(
+        &self,
+        _lobby: &Lobby,
+        _clients: &HashMap<IpV4V6, Client>,
+    ) -> Vec<RankedSeat> {
+        vec![]
+    }
 }
 
 #[derive(Debug)]
