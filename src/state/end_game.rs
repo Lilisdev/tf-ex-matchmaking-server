@@ -98,7 +98,17 @@ impl AppState {
             let votes = lobby.live_end_game_votes();
             let undecided = lobby.players_without_choice();
 
-            if !undecided.is_empty() && !force {
+            // Hyperfold (user, 09/12: "archer select from a netplay lobby should go back to archer
+            // select with the same players and bots ... waiting for the leader"): in a lobby (not
+            // Quick Play, not a series) the host decides; its ARCHER SELECT sends everyone back
+            // without waiting for the others' votes.
+            let host_decided = lobby.kind() != LobbyKind::QuickPlay
+                && lobby.series().is_none()
+                && votes
+                    .iter()
+                    .any(|vote| vote.choice == EndGameChoice::Archer && lobby.is_host_addr(&vote.addr));
+
+            if !undecided.is_empty() && !force && !host_decided {
                 return;
             }
 

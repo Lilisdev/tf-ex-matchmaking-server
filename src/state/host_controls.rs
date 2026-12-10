@@ -10,6 +10,8 @@ use super::{lobby::{Departure, LobbyKind}, AppState};
 use crate::msg::ServerMsg;
 
 pub const KICKED_BY_HOST_REASON: &str = "The lobby leader removed you from the lobby";
+/// Hyperfold: the leader left at the end of a match, so everyone leaves.
+pub const LEADER_LEFT_REASON: &str = "The lobby leader left";
 
 impl AppState {
     async fn with_hosted_lobby<T>(
@@ -187,6 +189,44 @@ mod tests {
 
     async fn lobby(state: &super::AppState, room_id: &str) -> super::super::lobby::Lobby {
         state.lobbies.lock().await.iter().find(|l| l.room_id() == room_id).unwrap().clone()
+    }
+
+    #[tokio::test]
+    async fn host_archer_select_ends_the_vote_for_everyone() {
+        let (state, host, guest, room) = two_in_a_lobby().await;
+        {
+            let mut lobbies = state.lobbies.lock().await;
+            let l = lobbies.iter_mut().find(|l| l.room_id() == room).unwrap();
+            l.initialize_end_game_choice();
+        }
+        // A guest's choice alone waits for the others.
+        state.archer_select_choice_lobby(guest).await.unwrap();
+        state.resolve_end_game(room.clone(), false).await;
+        assert!(lobby(&state, &room).await.end_game_choice().is_some_and(|v| !v.is_empty()), "a guest alone does not decide");
+        // The host's ARCHER SELECT decides for everyone (Hyperfold, 09/12).
+        state.archer_select_choice_lobby(host).await.unwrap();
+        state.resolve_end_game(room.clone(), false).await;
+        let l = lobby(&state, &room).await;
+        assert!(l.end_game_choice().is_some_and(|v| v.is_empty()), "the vote was resolved and reset");
+        assert!(!l.in_game());
+    }
+
+    #[tokio::test]
+    async fn leader_leaving_at_match_end_takes_everyone() {
+        let (state, host, guest, room) = two_in_a_lobby().await;
+        // Before a match: the crown passes on (the guest stays).
+        state.remove_from_lobby(host, super::super::lobby::Departure::Left).await.unwrap();
+        assert!(lobby(&state, &room).await.is_host_addr(&guest.to_string()));
+        // At a match end (the vote open): the leader leaving takes the others out.
+        let (state, host, guest, room) = two_in_a_lobby().await;
+        {
+            let mut lobbies = state.lobbies.lock().await;
+            lobbies.iter_mut().find(|l| l.room_id() == room).unwrap().initialize_end_game_choice();
+        }
+        state.countdowns.end_game.start(&room).await;
+        state.remove_from_lobby(host, super::super::lobby::Departure::Left).await.unwrap();
+        let gone = state.lobbies.lock().await.iter().find(|l| l.room_id() == room).map(|l| l.has_member(&guest.to_string()));
+        assert_ne!(gone, Some(true), "the guest left with the leader");
     }
 
     #[tokio::test]

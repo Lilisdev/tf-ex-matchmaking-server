@@ -31,6 +31,7 @@ use tracing::{info, warn};
 use crate::{
     constants::{LEADERBOARD_COOLDOWN_SECS, PROFILE_COOLDOWN_MS, SERVER_UPDATED_MESSAGE},
     msg::{LeaderboardView, PlayerProfile, ServerMsg},
+    state::host_controls::LEADER_LEFT_REASON,
     ranking::{NoRanking, Ranking},
     relay::{DropReason, Relay},
     reports::Reports,
@@ -780,12 +781,28 @@ impl AppState {
         let member = addr.to_string();
         let mut room_ids = vec![];
         let mut departure_events = vec![];
+        let mut leader_gone: Vec<(String, Vec<String>)> = vec![];
 
         for lobby in lobbies
             .iter_mut()
             .filter(|l| l.has_member(&member) && Some(l.room_id().as_str()) != keep_room_id)
         {
             let series_running = lobby.series_in_progress();
+            // Hyperfold (user, 09/12: "if the leader exits, everyone exits"): the host leaving at
+            // the end of a lobby's match (the end vote open, not Quick Play, not a series) takes
+            // the others out too.
+            if lobby.is_host_addr(&member)
+                && lobby.kind() != LobbyKind::QuickPlay
+                && lobby.series().is_none()
+            {
+                let others: Vec<String> = lobby
+                    .players()
+                    .iter()
+                    .map(|p| p.addr())
+                    .filter(|a| *a != member)
+                    .collect();
+                leader_gone.push((lobby.room_id(), others));
+            }
 
             departure_events.extend(
                 self.ranking
@@ -828,6 +845,34 @@ impl AppState {
         self.ranking
             .after_departure(self, addr, departure, departure_events)
             .await;
+
+        // Only while the end-of-match choice is open (its countdown runs): before a match the crown
+        // passes on instead.
+        let mut others: Vec<String> = vec![];
+        {
+            let open = self.countdowns.end_game.lock().await;
+            for (room_id, addrs) in leader_gone {
+                if open.contains_key(&room_id) {
+                    others.extend(addrs);
+                }
+            }
+        }
+        others.sort();
+        others.dedup();
+        for other in others {
+            let Ok(other_addr) = other.parse::<SocketAddr>() else { continue };
+            info!("{} leaves after the lobby leader", other);
+            if let Ok(more) = Box::pin(self.remove_from_lobbies(other_addr, None, Departure::Left)).await {
+                room_ids.extend(more);
+            }
+            self.send_msg_to_addrs(
+                &[other],
+                ServerMsg::KickedFromLobby { reason: LEADER_LEFT_REASON.to_string() },
+            )
+            .await;
+        }
+        room_ids.sort();
+        room_ids.dedup();
 
         Ok(room_ids)
     }
