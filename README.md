@@ -130,6 +130,12 @@ The official TF.EX server runs this code plus a private ranking module
 To add your own ranking, implement the `Ranking` trait
 More info at [docs/RANKING.md](docs/RANKING.md)
 
+## Hyperfold Quick Play ratings
+
+This fork rates Quick Play with Glicko-2 (`QuickPlayRanking`, ids `hf:NAME#secret`), and it can match a searcher against a bot.
+Set `RATINGS_DIR` (default `/data`) to a writable volume to keep the ratings.
+See [docs/hyperfold-quickplay.md](docs/hyperfold-quickplay.md) for the client protocol
+
 ## Development
 
 ```sh
