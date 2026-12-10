@@ -20,6 +20,9 @@ pub mod ws_handler;
 #[cfg(test)]
 mod protocol_examples;
 
+#[cfg(test)]
+mod protocol_vectors;
+
 pub use metrics;
 
 use axum::{

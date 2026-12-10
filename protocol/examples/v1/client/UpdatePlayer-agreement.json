@@ -19,24 +19,24 @@
       "InputDelay": 3,
       "LocalIndex": 0,
       "Agreement": {
-        "Hash": "sha256:9d4c6b01",
-        "StateSchema": "sha256:1b9e77f0",
+        "Hash": "sha256:b53b224ab5e774b166f75b2610bf2eb829e156b19cd1ce26b7bdae8cc697d8c5",
+        "StateSchema": "sha256:0a71acb8c7fcddcc803128a74b0cc752fbedb44d3a8933f3d1c2d571aa591058",
         "StateMods": [
           {
             "Id": "DShad.TF.EX",
             "Version": "0.31.0",
             "SchemaExt": null,
-            "Settings": "sha256:4c1e0c3b"
+            "Settings": "sha256:83e486d59283d9bac14c92154636736324ddf4e4bccf7458e255f633bd76af7c"
           },
           {
             "Id": "Lili.ExampleBot",
             "Version": "1.0.0",
-            "SchemaExt": "sha256:8a7d2f10",
-            "Settings": "sha256:00000000"
+            "SchemaExt": "sha256:faf78122bfe56a64a8d60945bf50e40e17caa87a8edd95569c0c4682e53aaa8e",
+            "Settings": "sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
           }
         ],
-        "Dlls": "sha256:5e0f9a21",
-        "Content": "sha256:c0a1e2d3",
+        "Dlls": "sha256:552798242ae95e0f2bb258abc7b15905c9a9284a7d1af96acb08c549c7f47840",
+        "Content": "sha256:92ea8100e2c3cb8d680651c2fd609555befd7a227e2208e2ab9a00fcdd2b3ff8",
         "Platform": "any"
       }
     }

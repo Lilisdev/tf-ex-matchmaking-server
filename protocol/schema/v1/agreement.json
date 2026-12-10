@@ -142,10 +142,12 @@
             "type": "object",
             "properties": {
               "id": {
-                "type": "string"
+                "type": "string",
+                "pattern": "^[^/]+/[^/]+$"
               },
               "version": {
-                "type": "string"
+                "type": "integer",
+                "minimum": 0
               },
               "hash": {
                 "type": "string",
@@ -156,7 +158,8 @@
               "id",
               "version",
               "hash"
-            ]
+            ],
+            "description": "A declared state extension: id \"{mod id}/{key}\", the extension's own version, hash of its declaration (docs/protocol.md §11.1, §10.5)."
           }
         }
       },
