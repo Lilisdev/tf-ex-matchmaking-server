@@ -33,11 +33,20 @@ pub enum Opponents {
     Bots,
     /// Other players, or a bot after `QP_BOT_AFTER_SECS` alone.
     Any,
+    /// A chosen bot at once (user, 10/12: "while in the queue you can pick a bot to play
+    /// against"): "bot:1500" = the bot of that fixed rating (one of `BOT_LADDER`).
+    Bot(i32),
 }
 
 impl Opponents {
     pub fn parse(value: &str) -> Self {
-        match value.to_ascii_lowercase().as_str() {
+        let lower = value.to_ascii_lowercase();
+        if let Some(r) = lower.strip_prefix("bot:").and_then(|r| r.parse::<i32>().ok()) {
+            if crate::quickplay_ranking::BOT_LADDER.contains(&r) {
+                return Self::Bot(r);
+            }
+        }
+        match lower.as_str() {
             "bots" => Self::Bots,
             "any" => Self::Any,
             _ => Self::Humans,
@@ -166,7 +175,7 @@ impl AppState {
 
         queue.retain(|q| q.addr != addr);
 
-        if opponents == Opponents::Bots {
+        if matches!(opponents, Opponents::Bots | Opponents::Bot(_)) {
             let searcher = QuickplayQueued {
                 addr,
                 name,
@@ -207,7 +216,7 @@ impl AppState {
             .filter(|(_, q)| {
                 q.is_wide == is_wide
                     && q.local_players + local_players <= MAX_PLAYERS
-                    && q.opponents != Opponents::Bots
+                    && !matches!(q.opponents, Opponents::Bots | Opponents::Bot(_))
             })
             .min_by_key(|(_, q)| q.location.distance_to(location.clone()) as i64)
             .map(|(index, _)| index);
@@ -360,7 +369,10 @@ impl AppState {
         let rating = player_id
             .and_then(|id| self.ranking.quick_play_rating(&id))
             .unwrap_or(crate::glicko::START_RATING);
-        let bot_rating = crate::quickplay_ranking::nearest_bot_rating(rating);
+        let bot_rating = match searcher.opponents {
+            Opponents::Bot(chosen) => chosen,
+            _ => crate::quickplay_ranking::nearest_bot_rating(rating),
+        };
 
         let mut host = Player::new(
             searcher.name.clone(),
@@ -980,6 +992,9 @@ mod tests {
         assert_eq!(Opponents::parse("ANY"), Opponents::Any);
         assert_eq!(Opponents::parse("humans"), Opponents::Humans);
         assert_eq!(Opponents::parse(""), Opponents::Humans);
+        assert_eq!(Opponents::parse("bot:1800"), Opponents::Bot(1800));
+        assert_eq!(Opponents::parse("BOT:1200"), Opponents::Bot(1200));
+        assert_eq!(Opponents::parse("bot:1650"), Opponents::Humans);
 
         let msg: crate::msg::ClientMsg =
             serde_json::from_str(r#"{"EnterQuickPlay":{"name":"A","is_wide":false}}"#).unwrap();
@@ -1051,6 +1066,22 @@ mod tests {
             .enter_quick_play(addrs[1], "other".to_string(), false, 1, Opponents::Humans)
             .await;
         assert!(matches!(other, QuickPlayOutcome::Queued(_)));
+    }
+
+    #[tokio::test]
+    async fn a_chosen_bot_is_the_one_played() {
+        let addrs = ranked_state_addrs(1);
+        let (state, _) = ranked_state(&addrs).await;
+
+        let outcome = state
+            .enter_quick_play(addrs[0], "solo".to_string(), false, 1, Opponents::Bot(1800))
+            .await;
+        let QuickPlayOutcome::Seated { lobby, .. } = outcome else {
+            panic!("expected a bot match at once");
+        };
+        assert!(lobby.is_bot_match());
+        let bot = lobby.ranked_seats().iter().find(|s| s.bot).expect("a bot seat");
+        assert_eq!(bot.rating, 1800);
     }
 
     #[tokio::test]

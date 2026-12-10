@@ -39,6 +39,7 @@ are snake_case, and `Lobby` and its children are PascalCase, as in the existing 
 | ---------- | ---------------------------------------------------------------------------------------- |
 | `"humans"` | Other players only. Never a bot, however long the wait (the default).                    |
 | `"bots"`   | A match against a bot at once.                                                            |
+| `"bot:R"`  | A match at once against the bot of rating R (1200, 1500 or 1800), picked by the player. |
 | `"any"`    | Other players. After `QP_BOT_AFTER_SECS` (env, default 20) alone in the queue, a bot.     |
 
 What happens with a bot:
