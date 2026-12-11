@@ -18,7 +18,9 @@ pub static PRIVATE_JOIN_COOLDOWN_SECS: u64 = 3;
 pub static QUICK_PLAY_TICK_INTERVAL: u64 = 1;
 
 /// Once a non full quickplay lobby is all ready, wait this long for extra players
-pub static QUICK_PLAY_AUTO_START_GRACE_SECS: u64 = 5;
+/// Hyperfold (user, 11/12: "quick play should start the game instantly"): 1 s, enough for a
+/// third player seated in the same instant.
+pub static QUICK_PLAY_AUTO_START_GRACE_SECS: u64 = 1;
 
 pub static SERIES_READY_SECONDS: u64 = 60;
 
@@ -38,6 +40,8 @@ pub const TEAM_DEATHMATCH_MODE: i32 = 5;
 
 /// `TowerFall.Modes.LastManStanding`
 pub const LAST_MAN_STANDING_MODE: i32 = 3;
+/// TowerFall.Modes.HeadHunters (Hyperfold: Quick Play at three or four).
+pub const HEAD_HUNTERS_MODE: i32 = 4;
 
 pub const SERIES_TEAM_SIZE: usize = 2;
 

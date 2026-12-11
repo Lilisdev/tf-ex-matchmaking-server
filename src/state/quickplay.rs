@@ -611,6 +611,7 @@ impl AppState {
                     if lobby.end_game_choice().is_none() {
                         lobby.initialize_end_game_choice();
                     }
+                    lobby.set_quick_play_mode();
                     lobby.set_in_game(true);
                     self.refresh_quick_play_seats(lobby, &clients);
                     started.push(lobby.clone());
@@ -632,6 +633,7 @@ impl AppState {
                     lobby.initialize_end_game_choice();
                 }
 
+                lobby.set_quick_play_mode();
                 lobby.set_in_game(true);
                 self.refresh_quick_play_seats(lobby, &clients);
                 started.push(lobby.clone());
@@ -984,6 +986,24 @@ mod tests {
                 .checked_sub(std::time::Duration::from_secs(secs))
                 .unwrap();
         }
+    }
+
+    #[test]
+    fn quick_play_mode_by_player_count() {
+        use crate::constants::{HEAD_HUNTERS_MODE, LAST_MAN_STANDING_MODE};
+        let mut two = crate::state::lobby::LobbyBuilder::new().name("QP".into()).room_id("r2".into())
+            .game_data(GameData { map_id: 3, mode: 3, match_length: 2, variants: vec![], seed: 1, best_of: 0 })
+            .players(vec![Player::new("a".into(), "1".into(), "p1".into(), true), Player::new("b".into(), "2".into(), "p2".into(), false)])
+            .kind(LobbyKind::QuickPlay).build();
+        two.set_quick_play_mode();
+        assert_eq!(two.game_data().mode, LAST_MAN_STANDING_MODE);
+        assert_eq!(two.game_data().map_id, -1);
+        let mut three = crate::state::lobby::LobbyBuilder::new().name("QP".into()).room_id("r3".into())
+            .game_data(GameData { map_id: 3, mode: 3, match_length: 2, variants: vec![], seed: 1, best_of: 0 })
+            .players(vec![Player::new("a".into(), "1".into(), "p1".into(), true), Player::new("b".into(), "2".into(), "p2".into(), false), Player::new("c".into(), "3".into(), "p3".into(), false)])
+            .kind(LobbyKind::QuickPlay).build();
+        three.set_quick_play_mode();
+        assert_eq!(three.game_data().mode, HEAD_HUNTERS_MODE);
     }
 
     #[test]
