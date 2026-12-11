@@ -1,4 +1,5 @@
-"""Validates every example of protocol/examples/manifest.json against its JSON Schema.
+"""Validates every example of protocol/examples/manifest.json against its JSON Schema (v0: TF.EX's wire
+format; protocol/proposals/ is not checked).
 
 Usage: python3 -I protocol/conformance/validate_examples.py protocol
 Needs the `jsonschema` package (4.18+, with `referencing`).
@@ -13,13 +14,10 @@ from referencing import Registry, Resource
 SCHEMA_BY_DIRECTION = {
     ("v0", "client"): "v0/client.json",
     ("v0", "server"): "v0/server.json",
-    ("v1", "client"): "v1/client.json",
-    ("v1", "server"): "v1/server.json",
     ("v0", "signaling-request"): "v0/signaling-request.json",
     ("v0", "signaling-event"): "v0/signaling-event.json",
     ("v0", "relay-event"): "v0/relay-event.json",
     ("v0", "relay-udp"): "v0/relay-udp.json",
-    ("v1", "peer"): "v1/peer.json",
 }
 
 

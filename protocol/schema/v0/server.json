@@ -392,19 +392,23 @@
       "type": "object",
       "properties": {
         "StartLobby": {
-          "type": "object",
-          "properties": {
-            "agreement": {
-              "$ref": "../v1/agreement.json"
+          "anyOf": [
+            {
+              "type": "object",
+              "maxProperties": 0
+            },
+            {
+              "type": "array",
+              "maxItems": 0
             }
-          }
+          ],
+          "description": "A message without fields: {} (Rust serde, and the KeepAlive TF.EX echoes) or [] (TF.EX's MessagePack->JSON of an empty DataContract)."
         }
       },
       "required": [
         "StartLobby"
       ],
-      "additionalProperties": false,
-      "description": "v0: empty. v1 (agreement feature): carries the SessionAgreement; TF.EX reads only the tag."
+      "additionalProperties": false
     },
     "QuickPlayStatus": {
       "type": "object",

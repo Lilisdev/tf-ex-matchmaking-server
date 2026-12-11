@@ -1,5 +1,6 @@
 //! Conformance test over the shared TF.Net protocol examples (`protocol/examples`, the same
-//! folder as in the TF.EX fork). Every example listed in `manifest.json` goes through the
+//! folder as in the TF.EX fork): TF.EX's wire format only (v0); `protocol/proposals` is not read.
+//! Every example listed in `manifest.json` goes through the
 //! server's own serde types:
 //! - client examples deserialize into `ClientMsg` from the frame's bytes, as the server reads
 //!   them (`serde_json::from_slice`; `from_value` would refuse TF.EX's `[]` for a message without
