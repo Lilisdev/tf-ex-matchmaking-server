@@ -1012,8 +1012,8 @@ mod tests {
         assert_eq!(Opponents::parse("ANY"), Opponents::Any);
         assert_eq!(Opponents::parse("humans"), Opponents::Humans);
         assert_eq!(Opponents::parse(""), Opponents::Humans);
-        assert_eq!(Opponents::parse("bot:1800"), Opponents::Bot(1800));
-        assert_eq!(Opponents::parse("BOT:1200"), Opponents::Bot(1200));
+        assert_eq!(Opponents::parse("bot:1000"), Opponents::Bot(1000));
+        assert_eq!(Opponents::parse("BOT:667"), Opponents::Bot(667));
         assert_eq!(Opponents::parse("bot:1650"), Opponents::Humans);
 
         let msg: crate::msg::ClientMsg =
@@ -1050,7 +1050,7 @@ mod tests {
         assert!(lobby
             .ranked_seats()
             .iter()
-            .any(|s| s.bot && s.rating == 1500 && s.seat == 1));
+            .any(|s| s.bot && s.rating == 1000 && s.seat == 1));
     }
 
     #[tokio::test]
@@ -1094,14 +1094,14 @@ mod tests {
         let (state, _) = ranked_state(&addrs).await;
 
         let outcome = state
-            .enter_quick_play(addrs[0], "solo".to_string(), false, 1, Opponents::Bot(1800))
+            .enter_quick_play(addrs[0], "solo".to_string(), false, 1, Opponents::Bot(1000))
             .await;
         let QuickPlayOutcome::Seated { lobby, .. } = outcome else {
             panic!("expected a bot match at once");
         };
         assert!(lobby.is_bot_match());
         let bot = lobby.ranked_seats().iter().find(|s| s.bot).expect("a bot seat");
-        assert_eq!(bot.rating, 1800);
+        assert_eq!(bot.rating, 1000);
     }
 
     #[tokio::test]
@@ -1129,7 +1129,7 @@ mod tests {
 
         let rating = ranking.rating_of("hf:LILI#14a67b").unwrap();
         let full = crate::glicko::Glicko::default().updated(&[crate::glicko::GameResult {
-            opponent_rating: 1500.0,
+            opponent_rating: 1000.0,
             opponent_rd: crate::quickplay_ranking::BOT_RD,
             score: 1.0,
         }]);
@@ -1141,7 +1141,7 @@ mod tests {
         let human = seats.iter().find(|s| s.seat == 0).unwrap();
         let bot = seats.iter().find(|s| s.seat == 1).unwrap();
         assert!(human.delta.unwrap() > 0 && human.provisional && !human.bot);
-        assert_eq!((bot.rating, bot.delta, bot.bot), (1500, None, true));
+        assert_eq!((bot.rating, bot.delta, bot.bot), (1000, None, true));
     }
 
     #[tokio::test]

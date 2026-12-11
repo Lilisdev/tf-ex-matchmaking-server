@@ -40,7 +40,10 @@ pub const DEFAULT_RATINGS_DIR: &str = "/data";
 /// A player is provisional until this many rated matches.
 pub const PROVISIONAL_MATCHES: u32 = 10;
 /// The fixed reference ratings of the Quick Play bots; a bot match takes the nearest one.
-pub const BOT_LADDER: [i32; 3] = [1200, 1500, 1800];
+/// Hyperfold (user, 11/12: "reset the Elo of the best bots to 1000 and the others in
+/// proportion"): the best bot is 1000, the others scaled by the same factor (1200/1500/1800 ×
+/// 1000/1800 = 667/833/1000).
+pub const BOT_LADDER: [i32; 3] = [667, 833, 1000];
 /// The rating deviation a bot is played with (its rating is known and never moves).
 pub const BOT_RD: f64 = 50.0;
 /// The share of the Glicko-2 change a human gets from a match with a bot.
@@ -167,8 +170,9 @@ pub fn rated_seats(lobby: &Lobby, clients: &HashMap<IpV4V6, Client>) -> Vec<Rate
     seats
 }
 
-/// The rating a bot the host added itself (AddBot) is played with.
-pub const START_BOT_RATING: i32 = 1500;
+/// The rating a bot the host added itself (AddBot) is played with (the middle bot, scaled as the
+/// ladder).
+pub const START_BOT_RATING: i32 = 833;
 
 impl QuickPlayRanking {
     /// Ratings kept in memory only.
@@ -632,7 +636,7 @@ mod tests {
                 player(0, "hf:A#aaaaaa"),
                 RatedSeat::Bot {
                     seat: 1,
-                    rating: 1800,
+                    rating: 1000,
                 },
             ],
             1,
@@ -662,9 +666,9 @@ mod tests {
 
     #[test]
     fn nearest_bot_follows_the_ladder() {
-        assert_eq!(nearest_bot_rating(1000.0), 1200);
-        assert_eq!(nearest_bot_rating(1400.0), 1500);
-        assert_eq!(nearest_bot_rating(1700.0), 1800);
+        assert_eq!(nearest_bot_rating(600.0), 667);
+        assert_eq!(nearest_bot_rating(850.0), 833);
+        assert_eq!(nearest_bot_rating(1500.0), 1000);
     }
 
     #[test]
