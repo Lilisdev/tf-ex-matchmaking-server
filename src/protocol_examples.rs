@@ -1,5 +1,5 @@
-//! Conformance test over the shared TF.Net protocol examples (`protocol/examples`, the same
-//! folder as in the TF.EX fork): TF.EX's wire format only (v0); `protocol/proposals` is not read.
+//! Conformance test over the TF.Net protocol examples (`protocol/`, a byte-identical copy of
+//! https://github.com/Lilisdev/TF.Net's `protocol/` folder; the server depends on TF.Net).
 //! Every example listed in `manifest.json` goes through the
 //! server's own serde types:
 //! - client examples deserialize into `ClientMsg` from the frame's bytes, as the server reads
@@ -38,7 +38,7 @@ fn example(entry: &Value) -> (String, String, Value) {
     let file = entry["file"].as_str().unwrap().to_string();
     let text = fs::read_to_string(protocol_dir().join(&file)).expect(&file);
     let value: Value = serde_json::from_str(&text).expect(&file);
-    (file, entry["rust"].as_str().unwrap_or("").to_string(), value)
+    (file, entry["parse"].as_str().unwrap_or("").to_string(), value)
 }
 
 fn tag(value: &Value) -> String {

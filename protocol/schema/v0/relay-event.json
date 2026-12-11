@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://tfnet.invalid/schema/v0/relay-event.json",
-  "title": "Relay control events, server -> client, on /relay/room/:room_id?peer=<uuid> (WebSocket text). Rust: src/relay/mod.rs ConnectionEvent",
+  "title": "Relay control events, server -> client, on /relay/room/:room_id?peer=<uuid> (WebSocket text).",
   "oneOf": [
     {
       "type": "object",
@@ -42,7 +42,7 @@
               "maxItems": 0
             }
           ],
-          "description": "A message without fields: {} (Rust serde, and the KeepAlive TF.EX echoes) or [] (TF.EX's MessagePack->JSON of an empty DataContract)."
+          "description": "A message without fields: {} or []. Both forms are accepted by every implementation (docs/protocol.md §2.4)."
         }
       },
       "required": [
@@ -110,7 +110,7 @@
               "maxItems": 0
             }
           ],
-          "description": "A message without fields: {} (Rust serde, and the KeepAlive TF.EX echoes) or [] (TF.EX's MessagePack->JSON of an empty DataContract)."
+          "description": "A message without fields: {} or []. Both forms are accepted by every implementation (docs/protocol.md §2.4)."
         }
       },
       "required": [

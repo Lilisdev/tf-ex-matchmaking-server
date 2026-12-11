@@ -1,8 +1,0 @@
-{
-  "JoinLobbyResponse": {
-    "success": false,
-    "message": "MOD_MISMATCH: Lili.ExampleBot 0.9.0 (lobby 1.0.0)",
-    "room_peer_id": "",
-    "lobby": null
-  }
-}

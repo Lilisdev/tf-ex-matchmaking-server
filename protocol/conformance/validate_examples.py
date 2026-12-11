@@ -1,5 +1,4 @@
-"""Validates every example of protocol/examples/manifest.json against its JSON Schema (v0: TF.EX's wire
-format; protocol/proposals/ is not checked).
+"""Validates every example of protocol/examples/manifest.json against its JSON Schema (v0 wire format).
 
 Usage: python3 -I protocol/conformance/validate_examples.py protocol
 Needs the `jsonschema` package (4.18+, with `referencing`).

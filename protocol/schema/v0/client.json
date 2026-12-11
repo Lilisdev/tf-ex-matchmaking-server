@@ -124,14 +124,14 @@
               "maxItems": 0
             }
           ],
-          "description": "A message without fields: {} (Rust serde, and the KeepAlive TF.EX echoes) or [] (TF.EX's MessagePack->JSON of an empty DataContract)."
+          "description": "A message without fields: {} or []. Both forms are accepted by every implementation (docs/protocol.md §2.4)."
         }
       },
       "required": [
         "KeepAlive"
       ],
       "additionalProperties": false,
-      "description": "Answer to the server's KeepAlive (TF.EX echoes the frame it received)."
+      "description": "Answer to the server's KeepAlive (the client echoes the frame it received)."
     },
     "Identify": {
       "type": "object",
@@ -171,7 +171,7 @@
               "maxItems": 0
             }
           ],
-          "description": "A message without fields: {} (Rust serde, and the KeepAlive TF.EX echoes) or [] (TF.EX's MessagePack->JSON of an empty DataContract)."
+          "description": "A message without fields: {} or []. Both forms are accepted by every implementation (docs/protocol.md §2.4)."
         }
       },
       "required": [
@@ -193,7 +193,7 @@
               "maxItems": 0
             }
           ],
-          "description": "A message without fields: {} (Rust serde, and the KeepAlive TF.EX echoes) or [] (TF.EX's MessagePack->JSON of an empty DataContract)."
+          "description": "A message without fields: {} or []. Both forms are accepted by every implementation (docs/protocol.md §2.4)."
         }
       },
       "required": [
@@ -394,7 +394,7 @@
               "maxItems": 0
             }
           ],
-          "description": "A message without fields: {} (Rust serde, and the KeepAlive TF.EX echoes) or [] (TF.EX's MessagePack->JSON of an empty DataContract)."
+          "description": "A message without fields: {} or []. Both forms are accepted by every implementation (docs/protocol.md §2.4)."
         }
       },
       "required": [
@@ -416,7 +416,7 @@
               "maxItems": 0
             }
           ],
-          "description": "A message without fields: {} (Rust serde, and the KeepAlive TF.EX echoes) or [] (TF.EX's MessagePack->JSON of an empty DataContract)."
+          "description": "A message without fields: {} or []. Both forms are accepted by every implementation (docs/protocol.md §2.4)."
         }
       },
       "required": [
@@ -438,7 +438,7 @@
               "maxItems": 0
             }
           ],
-          "description": "A message without fields: {} (Rust serde, and the KeepAlive TF.EX echoes) or [] (TF.EX's MessagePack->JSON of an empty DataContract)."
+          "description": "A message without fields: {} or []. Both forms are accepted by every implementation (docs/protocol.md §2.4)."
         }
       },
       "required": [
@@ -460,7 +460,7 @@
               "maxItems": 0
             }
           ],
-          "description": "A message without fields: {} (Rust serde, and the KeepAlive TF.EX echoes) or [] (TF.EX's MessagePack->JSON of an empty DataContract)."
+          "description": "A message without fields: {} or []. Both forms are accepted by every implementation (docs/protocol.md §2.4)."
         }
       },
       "required": [
@@ -612,7 +612,7 @@
               "maxItems": 0
             }
           ],
-          "description": "A message without fields: {} (Rust serde, and the KeepAlive TF.EX echoes) or [] (TF.EX's MessagePack->JSON of an empty DataContract)."
+          "description": "A message without fields: {} or []. Both forms are accepted by every implementation (docs/protocol.md §2.4)."
         }
       },
       "required": [
@@ -657,7 +657,7 @@
               "maxItems": 0
             }
           ],
-          "description": "A message without fields: {} (Rust serde, and the KeepAlive TF.EX echoes) or [] (TF.EX's MessagePack->JSON of an empty DataContract)."
+          "description": "A message without fields: {} or []. Both forms are accepted by every implementation (docs/protocol.md §2.4)."
         }
       },
       "required": [
@@ -897,14 +897,14 @@
               "maxItems": 0
             }
           ],
-          "description": "A message without fields: {} (Rust serde, and the KeepAlive TF.EX echoes) or [] (TF.EX's MessagePack->JSON of an empty DataContract)."
+          "description": "A message without fields: {} or []. Both forms are accepted by every implementation (docs/protocol.md §2.4)."
         }
       },
       "required": [
         "RankedAccept"
       ],
       "additionalProperties": false,
-      "description": "Official server only."
+      "description": "Base-only servers only (manifest servers: base-only, docs/protocol.md §0.1)."
     },
     "RankedNoContestOffer": {
       "type": "object",
@@ -920,14 +920,14 @@
               "maxItems": 0
             }
           ],
-          "description": "A message without fields: {} (Rust serde, and the KeepAlive TF.EX echoes) or [] (TF.EX's MessagePack->JSON of an empty DataContract)."
+          "description": "A message without fields: {} or []. Both forms are accepted by every implementation (docs/protocol.md §2.4)."
         }
       },
       "required": [
         "RankedNoContestOffer"
       ],
       "additionalProperties": false,
-      "description": "Official server only."
+      "description": "Base-only servers only (manifest servers: base-only, docs/protocol.md §0.1)."
     },
     "RankedNoContestAccept": {
       "type": "object",
@@ -943,14 +943,14 @@
               "maxItems": 0
             }
           ],
-          "description": "A message without fields: {} (Rust serde, and the KeepAlive TF.EX echoes) or [] (TF.EX's MessagePack->JSON of an empty DataContract)."
+          "description": "A message without fields: {} or []. Both forms are accepted by every implementation (docs/protocol.md §2.4)."
         }
       },
       "required": [
         "RankedNoContestAccept"
       ],
       "additionalProperties": false,
-      "description": "Official server only."
+      "description": "Base-only servers only (manifest servers: base-only, docs/protocol.md §0.1)."
     },
     "RankedPingReport": {
       "type": "object",
@@ -983,7 +983,7 @@
         "RankedPingReport"
       ],
       "additionalProperties": false,
-      "description": "Official server only."
+      "description": "Base-only servers only (manifest servers: base-only, docs/protocol.md §0.1)."
     }
   }
 }
