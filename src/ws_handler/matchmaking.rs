@@ -736,13 +736,17 @@ pub async fn handle_socket(
                         stats,
                         tower,
                     } => {
-                        if let Some(seat) = winner_seat {
-                            cloned_state_recv
-                                .handle_match_report(
-                                    ip, seat, frame, checksum, scores, stats, tower,
-                                )
-                                .await;
-                        }
+                        // Hyperfold (12/12, "pourquoi contre les bots les parties quittent
+                        // régulièrement ?"): a report without a winner (no seat, or -1) is not a
+                        // match end. A client sent one at each round's end; the countdown then
+                        // pulled everyone back to the archer select in the middle of round 2.
+                        let Some(seat) = winner_seat.filter(|s| *s >= 0) else {
+                            info!("{} sent MatchEnded without a winner: ignored", who);
+                            continue;
+                        };
+                        cloned_state_recv
+                            .handle_match_report(ip, seat, frame, checksum, scores, stats, tower)
+                            .await;
 
                         if let Some(room_id) = cloned_state_recv.room_id_for(ip).await {
                             cloned_state_recv.start_end_game_countdown(room_id).await;
