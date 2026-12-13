@@ -4,7 +4,9 @@
 use serde::{Deserialize, Serialize};
 
 pub const GLICKO_SCALE: f64 = 173.7178;
-pub const START_RATING: f64 = 1500.0;
+/// Hyperfold (user 13/12: "new players start at 1000"): the scale of the bots, where the best
+/// Quick Play bot (and the bots' league anchor AINova) is 1000.
+pub const START_RATING: f64 = 1000.0;
 pub const START_RD: f64 = 350.0;
 pub const START_VOLATILITY: f64 = 0.06;
 pub const TAU: f64 = 0.5;
@@ -131,30 +133,30 @@ mod tests {
     #[test]
     fn glickman_paper_example() {
         let player = Glicko {
-            rating: 1500.0,
+            rating: START_RATING,
             rd: 200.0,
             volatility: 0.06,
         };
 
         let updated = player.updated(&[
             GameResult {
-                opponent_rating: 1400.0,
+                opponent_rating: START_RATING - 100.0,
                 opponent_rd: 30.0,
                 score: 1.0,
             },
             GameResult {
-                opponent_rating: 1550.0,
+                opponent_rating: START_RATING + 50.0,
                 opponent_rd: 100.0,
                 score: 0.0,
             },
             GameResult {
-                opponent_rating: 1700.0,
+                opponent_rating: START_RATING + 200.0,
                 opponent_rd: 300.0,
                 score: 0.0,
             },
         ]);
 
-        assert!((updated.rating - 1464.06).abs() < 0.01, "{:?}", updated);
+        assert!((updated.rating - (START_RATING - 35.94)).abs() < 0.01, "{:?}", updated);
         assert!((updated.rd - 151.52).abs() < 0.01, "{:?}", updated);
         assert!((updated.volatility - 0.05999).abs() < 0.00001, "{:?}", updated);
     }
@@ -165,13 +167,13 @@ mod tests {
         assert_eq!(player.updated(&[]), player);
 
         let full = player.updated(&[GameResult {
-            opponent_rating: 1500.0,
+            opponent_rating: START_RATING,
             opponent_rd: 100.0,
             score: 1.0,
         }]);
         let half = player.weighted_towards(&full, 0.5);
 
-        assert!((half.rating - (1500.0 + (full.rating - 1500.0) / 2.0)).abs() < 1e-9);
+        assert!((half.rating - (START_RATING + (full.rating - START_RATING) / 2.0)).abs() < 1e-9);
         assert!((half.rd - (350.0 + (full.rd - 350.0) / 2.0)).abs() < 1e-9);
     }
 }

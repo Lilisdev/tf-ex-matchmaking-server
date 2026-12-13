@@ -7,7 +7,7 @@
 //!   rating period, against the other seats that are in a game with the winner: the winner beats
 //!   every other seat; a loser loses to the winner only (losers play no game among themselves);
 //! - opponents are rated with their rating before the match; a bot has its fixed reference rating
-//!   and `BOT_RD`; an unidentified player or a local guest counts as a new player (1500 / 350);
+//!   and `BOT_RD`; an unidentified player or a local guest counts as a new player (START_RATING = 1000 / 350);
 //! - bots are never updated;
 //! - in a match with a bot, each human gets half of the Glicko-2 change: rating, RD and volatility
 //!   each move half of the way from the old to the new value.
@@ -597,8 +597,8 @@ mod tests {
         let a = ranking.rating_of("hf:A#aaaaaa").unwrap();
         let b = ranking.rating_of("hf:B#bbbbbb").unwrap();
         let c = ranking.rating_of("hf:C#cccccc").unwrap();
-        assert!(a.glicko.rating > 1500.0);
-        assert!(b.glicko.rating < 1500.0);
+        assert!(a.glicko.rating > crate::glicko::START_RATING);
+        assert!(b.glicko.rating < crate::glicko::START_RATING);
         assert_eq!(b.glicko.rating, c.glicko.rating);
         assert_eq!((a.matches, a.wins, b.wins), (1, 1, 0));
         assert!(a.is_provisional());
@@ -608,7 +608,7 @@ mod tests {
     fn bot_match_counts_half_and_bot_never_rated() {
         let alone = QuickPlayRanking::in_memory();
         let full_vs_fixed = Glicko::default().updated(&[GameResult {
-            opponent_rating: 1500.0,
+            opponent_rating: 1000.0,
             opponent_rd: BOT_RD,
             score: 1.0,
         }]);
@@ -618,7 +618,7 @@ mod tests {
                 player(0, "hf:A#aaaaaa"),
                 RatedSeat::Bot {
                     seat: 1,
-                    rating: 1500,
+                    rating: 1000,
                 },
             ],
             0,
@@ -626,7 +626,7 @@ mod tests {
 
         assert_eq!(results.len(), 1, "only the human is rated");
         let a = alone.rating_of("hf:A#aaaaaa").unwrap();
-        assert!((a.glicko.rating - (1500.0 + (full_vs_fixed.rating - 1500.0) / 2.0)).abs() < 1e-9);
+        assert!((a.glicko.rating - (crate::glicko::START_RATING + (full_vs_fixed.rating - crate::glicko::START_RATING) / 2.0)).abs() < 1e-9);
         assert!((a.glicko.rd - (350.0 + (full_vs_fixed.rd - 350.0) / 2.0)).abs() < 1e-9);
         assert_eq!(alone.ratings.lock().unwrap().players.len(), 1, "no bot entry");
 
@@ -744,7 +744,7 @@ mod tests {
         let ranking = QuickPlayRanking::in_memory();
         ranking.note_name("hf:NEW#abc123", "NEW");
         let profile = ranking.profile(Some("hf:NEW#abc123"), None).unwrap();
-        assert_eq!(profile.rating, Some(1500));
+        assert_eq!(profile.rating, Some(1000));
         assert_eq!(profile.provisional, Some(true));
         assert_eq!(profile.matches, Some(0));
         assert_eq!(profile.rank, None);

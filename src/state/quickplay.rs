@@ -1133,7 +1133,7 @@ mod tests {
             opponent_rd: crate::quickplay_ranking::BOT_RD,
             score: 1.0,
         }]);
-        assert!((rating.glicko.rating - (1500.0 + (full.rating - 1500.0) / 2.0)).abs() < 1e-9);
+        assert!((rating.glicko.rating - (crate::glicko::START_RATING + (full.rating - crate::glicko::START_RATING) / 2.0)).abs() < 1e-9);
         assert_eq!(rating.matches, 1);
 
         let lobbies = state.lobbies.lock().await;
@@ -1221,7 +1221,7 @@ mod tests {
             .unwrap();
 
         let profile = state.player_profile_for(addrs[0], None).await.unwrap();
-        assert_eq!(profile.rating, Some(1500));
+        assert_eq!(profile.rating, Some(1000));
         assert_eq!(profile.provisional, Some(true));
         assert_eq!(profile.matches, Some(0));
         let json = serde_json::to_string(&ServerMsg::PlayerProfile { rank: None, profile: Some(profile) }).unwrap();
