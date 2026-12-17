@@ -10,7 +10,11 @@
 //!   and `BOT_RD`; an unidentified player or a local guest counts as a new player (START_RATING = 1000 / 350);
 //! - bots are never updated;
 //! - in a match with a bot, each human gets half of the Glicko-2 change: rating, RD and volatility
-//!   each move half of the way from the old to the new value.
+//!   each move half of the way from the old to the new value;
+//! - Hyperfold (user 17/12: "humans must gain Elo faster than bots, factor x4 and a win-streak
+//!   bonus"): a network bot that plays as a player (`local:tfbot-...`, the Rust bots of tfbot-net)
+//!   gets a quarter of its Glicko-2 change (`TFBOT_WEIGHT`), so a human moves 4 times as fast; a
+//!   human's rating gain on a win grows with the win streak (`streak_bonus`); bots get no bonus.
 
 use std::{
     collections::HashMap,
@@ -48,7 +52,25 @@ pub const BOT_LADDER: [i32; 3] = [667, 833, 1000];
 pub const BOT_RD: f64 = 50.0;
 /// The share of the Glicko-2 change a human gets from a match with a bot.
 pub const BOT_MATCH_WEIGHT: f64 = 0.5;
+/// The share of the Glicko-2 change a network bot (`local:tfbot-...`) gets: humans move 4 times as fast.
+pub const TFBOT_WEIGHT: f64 = 0.25;
+/// The player ids of the network bots (tfbot-net: `local:tfbot-<identity hash>`).
+pub const TFBOT_PREFIX: &str = "local:tfbot-";
+/// Win-streak bonus: a human's rating gain is multiplied by 1 + STREAK_STEP x (streak - 1) for the
+/// streak'th win in a row, at most STREAK_MAX (2nd win x1.25, 3rd x1.5, 4th x1.75, then x2).
+pub const STREAK_STEP: f64 = 0.25;
+pub const STREAK_MAX: f64 = 2.0;
 pub const LEADERBOARD_TOP: usize = 50;
+
+/// A network bot's player id.
+pub fn is_tfbot(player_id: &str) -> bool {
+    player_id.starts_with(TFBOT_PREFIX)
+}
+
+/// The multiplier of a human's rating gain for the `streak`'th win in a row (1 for the first).
+pub fn streak_bonus(streak: u32) -> f64 {
+    (1.0 + STREAK_STEP * streak.saturating_sub(1) as f64).min(STREAK_MAX)
+}
 pub const LEADERBOARD_AROUND: usize = 2;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -59,6 +81,9 @@ pub struct PlayerRating {
     pub matches: u32,
     #[serde(default)]
     pub wins: u32,
+    /// Wins in a row (0 after a loss).
+    #[serde(default)]
+    pub streak: u32,
 }
 
 impl PlayerRating {
@@ -68,6 +93,7 @@ impl PlayerRating {
             glicko: Glicko::default(),
             matches: 0,
             wins: 0,
+            streak: 0,
         }
     }
 
@@ -335,13 +361,21 @@ impl QuickPlayRanking {
                 .collect();
 
             let full = own_glicko.updated(&games);
-            let updated = if has_bot {
+            let won = *own == winner_seat;
+            let mut updated = if has_bot {
                 own_glicko.weighted_towards(&full, BOT_MATCH_WEIGHT)
             } else {
                 full
             };
+            if is_tfbot(player_id) {
+                updated = own_glicko.weighted_towards(&updated, TFBOT_WEIGHT);
+            } else if won && updated.rating > own_glicko.rating {
+                // Only the rating gain grows with the streak; RD and volatility move as Glicko-2 says.
+                let streak = ratings.players.get(player_id).map(|r| r.streak).unwrap_or(0) + 1;
+                updated.rating = own_glicko.rating + (updated.rating - own_glicko.rating) * streak_bonus(streak);
+            }
 
-            updates.push((*own, player_id.clone(), updated, *own == winner_seat));
+            updates.push((*own, player_id.clone(), updated, won));
         }
 
         updates
@@ -356,6 +390,9 @@ impl QuickPlayRanking {
                 entry.matches += 1;
                 if won {
                     entry.wins += 1;
+                    entry.streak += 1;
+                } else {
+                    entry.streak = 0;
                 }
                 (seat, entry.clone(), entry.display_rating() - old_display)
             })
@@ -643,6 +680,67 @@ mod tests {
         );
         assert_eq!(alone.ratings.lock().unwrap().players.len(), 1);
         assert_eq!(alone.rating_of("hf:A#aaaaaa").unwrap().matches, 2);
+    }
+
+    #[test]
+    fn humans_move_four_times_as_fast_as_network_bots() {
+        let ranking = QuickPlayRanking::in_memory();
+        // A human and a network bot, both new, each beat a new unrated player once.
+        ranking.rate_match(&[player(0, "hf:A#aaaaaa"), RatedSeat::Unrated { seat: 1 }], 0);
+        ranking.rate_match(&[player(0, "local:tfbot-0123456789abcdef"), RatedSeat::Unrated { seat: 1 }], 0);
+        let human = ranking.rating_of("hf:A#aaaaaa").unwrap().glicko.rating - crate::glicko::START_RATING;
+        let bot = ranking.rating_of("local:tfbot-0123456789abcdef").unwrap().glicko.rating - crate::glicko::START_RATING;
+        assert!(bot > 0.0);
+        assert!((human - 4.0 * bot).abs() < 1e-9, "human {human}, bot {bot}");
+
+        // Losses too: the bot loses a quarter of what a human would.
+        let alone = QuickPlayRanking::in_memory();
+        alone.rate_match(&[player(0, "hf:B#bbbbbb"), RatedSeat::Unrated { seat: 1 }], 1);
+        alone.rate_match(&[player(0, "local:tfbot-fedcba9876543210"), RatedSeat::Unrated { seat: 1 }], 1);
+        let h = crate::glicko::START_RATING - alone.rating_of("hf:B#bbbbbb").unwrap().glicko.rating;
+        let b = crate::glicko::START_RATING - alone.rating_of("local:tfbot-fedcba9876543210").unwrap().glicko.rating;
+        assert!((h - 4.0 * b).abs() < 1e-9);
+    }
+
+    #[test]
+    fn human_vs_network_bot_both_rated_bot_at_a_quarter() {
+        let ranking = QuickPlayRanking::in_memory();
+        let results = ranking.rate_match(&[player(0, "hf:A#aaaaaa"), player(1, "local:tfbot-0123456789abcdef")], 0);
+        assert_eq!(results.len(), 2);
+        let human = ranking.rating_of("hf:A#aaaaaa").unwrap().glicko.rating - crate::glicko::START_RATING;
+        let bot = crate::glicko::START_RATING - ranking.rating_of("local:tfbot-0123456789abcdef").unwrap().glicko.rating;
+        assert!((human - 4.0 * bot).abs() < 1e-9, "same start: the bot loses a quarter of the human's gain");
+    }
+
+    #[test]
+    fn win_streak_grows_a_humans_gain_and_resets_on_a_loss() {
+        assert_eq!((streak_bonus(1), streak_bonus(2), streak_bonus(3), streak_bonus(5), streak_bonus(9)), (1.0, 1.25, 1.5, 2.0, 2.0));
+
+        // Same rating, RD and volatility before the 2nd win: the streak player gains 1.25 times as much.
+        let streak = QuickPlayRanking::in_memory();
+        streak.rate_match(&[player(0, "hf:A#aaaaaa"), RatedSeat::Unrated { seat: 1 }], 0);
+        let before = streak.rating_of("hf:A#aaaaaa").unwrap();
+        assert_eq!(before.streak, 1);
+        streak.rate_match(&[player(0, "hf:A#aaaaaa"), RatedSeat::Unrated { seat: 1 }], 0);
+        let after = streak.rating_of("hf:A#aaaaaa").unwrap();
+        assert_eq!(after.streak, 2);
+        let plain = before.glicko.updated(&[GameResult { opponent_rating: crate::glicko::START_RATING, opponent_rd: crate::glicko::START_RD, score: 1.0 }]);
+        assert!((after.glicko.rating - before.glicko.rating - 1.25 * (plain.rating - before.glicko.rating)).abs() < 1e-9);
+        assert!((after.glicko.rd - plain.rd).abs() < 1e-9, "the bonus moves the rating only");
+
+        // A loss resets the streak; the next win has no bonus.
+        streak.rate_match(&[player(0, "hf:A#aaaaaa"), RatedSeat::Unrated { seat: 1 }], 1);
+        assert_eq!(streak.rating_of("hf:A#aaaaaa").unwrap().streak, 0);
+
+        // Network bots never get the bonus (their streak is counted, their gain stays a quarter).
+        let bots = QuickPlayRanking::in_memory();
+        let id = "local:tfbot-0123456789abcdef";
+        bots.rate_match(&[player(0, id), RatedSeat::Unrated { seat: 1 }], 0);
+        let b1 = bots.rating_of(id).unwrap();
+        bots.rate_match(&[player(0, id), RatedSeat::Unrated { seat: 1 }], 0);
+        let b2 = bots.rating_of(id).unwrap();
+        let plain = b1.glicko.updated(&[GameResult { opponent_rating: crate::glicko::START_RATING, opponent_rd: crate::glicko::START_RD, score: 1.0 }]);
+        assert!((b2.glicko.rating - b1.glicko.rating - 0.25 * (plain.rating - b1.glicko.rating)).abs() < 1e-9);
     }
 
     #[test]
