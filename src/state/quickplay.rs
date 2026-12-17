@@ -21,7 +21,7 @@ use super::{
 
 pub const WIDER_SET_MOD_NAME: &str = "Teuria.WiderSet";
 
-/// Hyperfold: seconds an "any" searcher waits alone before a bot joins (env `QP_BOT_AFTER_SECS`).
+/// Hyperfold: seconds a test backdates a search by (the 20 s bot wait was removed, user 17/12).
 pub const QP_BOT_AFTER_SECS: u64 = 20;
 
 /// Hyperfold: who a Quick Play search may meet (`EnterQuickPlay.opponents`).
@@ -31,7 +31,8 @@ pub enum Opponents {
     Humans,
     /// A bot at once.
     Bots,
-    /// Other players, or a bot after `QP_BOT_AFTER_SECS` alone.
+    /// Other players only. User 17/12 ("the Quick Match bots join only if the player presses Y;
+    /// remove the 'after 20 s'"): no bot joins by itself any more; kept for clients that send it.
     Any,
     /// A chosen bot at once (user, 10/12: "while in the queue you can pick a bot to play
     /// against"): "bot:1500" = the bot of that fixed rating (one of `BOT_LADDER`).
@@ -54,11 +55,9 @@ impl Opponents {
     }
 }
 
+#[cfg(test)]
 pub fn bot_after_secs() -> u64 {
-    std::env::var("QP_BOT_AFTER_SECS")
-        .ok()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(QP_BOT_AFTER_SECS)
+    QP_BOT_AFTER_SECS
 }
 
 #[derive(Debug, Clone)]
@@ -423,48 +422,6 @@ impl AppState {
         Ok((lobby, peer_id))
     }
 
-    /// Hyperfold: "any" searchers alone for `QP_BOT_AFTER_SECS` get a bot match.
-    async fn match_waiting_searchers_with_bots(&self) {
-        let after = bot_after_secs();
-        let mut matched: Vec<(String, Lobby, String)> = vec![];
-
-        {
-            let mut queue = self.queues.quick_play.lock().await;
-            let mut lobbies = self.lobbies.lock().await;
-
-            let waiting: Vec<QuickplayQueued> = queue.drain(..).collect();
-            let mut remaining: Vec<QuickplayQueued> = vec![];
-
-            for queued in waiting {
-                if queued.opponents == Opponents::Any
-                    && queued.queued_at.elapsed().as_secs() >= after
-                {
-                    match self.make_bot_match(&queued, &mut lobbies).await {
-                        Ok((lobby, peer)) => {
-                            matched.push((queued.addr.to_string(), lobby, peer));
-                            continue;
-                        }
-                        Err(err) => info!("No bot match for {} : {}", queued.addr, err),
-                    }
-                }
-                remaining.push(queued);
-            }
-
-            *queue = remaining;
-        }
-
-        for (addr, lobby, peer) in matched {
-            self.send_msg_to_addrs(
-                &[addr],
-                ServerMsg::QuickPlayMatchFound {
-                    lobby,
-                    room_peer_id: peer,
-                },
-            )
-            .await;
-        }
-    }
-
     /// Hyperfold: shows the seats' Quick Play ratings (`Lobby.RankedSeats`) on a Quick Play lobby.
     pub(super) fn refresh_quick_play_seats(
         &self,
@@ -512,7 +469,7 @@ impl AppState {
         }
 
         self.drain_queue_into_open_lobbies().await;
-        self.match_waiting_searchers_with_bots().await;
+        // User 17/12: no bot joins a search by itself (a bot comes only with Y: "bots" / "bot:N").
         self.auto_start_quick_play_lobbies().await;
         self.push_queue_status().await;
     }
@@ -1025,7 +982,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn bot_joins_an_any_searcher_after_the_wait() {
+    async fn no_bot_joins_an_any_searcher_by_itself() {
+        // User 17/12: a bot joins only when the player presses Y ("bots"), never after a wait.
         let addrs = ranked_state_addrs(1);
         let (state, _) = ranked_state(&addrs).await;
 
@@ -1034,23 +992,11 @@ mod tests {
             .await;
         assert!(matches!(queued, QuickPlayOutcome::Queued(_)));
 
-        state.quick_play_tick().await;
-        assert!(state.lobbies.lock().await.is_empty(), "no bot before the wait");
-
-        backdate_queue(&mut state.queues.quick_play.lock().await, bot_after_secs());
+        backdate_queue(&mut state.queues.quick_play.lock().await, 10 * bot_after_secs() + 60);
         state.quick_play_tick().await;
 
-        assert!(state.queues.quick_play.lock().await.is_empty());
-        let lobbies = state.lobbies.lock().await;
-        let lobby = lobbies.first().expect("a bot match");
-        assert_eq!(lobby.kind(), LobbyKind::QuickPlay);
-        assert!(lobby.is_bot_match());
-        assert_eq!(lobby.players().len(), 2);
-        assert!(lobby.players().iter().any(|p| p.is_bot() && p.addr() == addrs[0].to_string()));
-        assert!(lobby
-            .ranked_seats()
-            .iter()
-            .any(|s| s.bot && s.rating == 1000 && s.seat == 1));
+        assert!(state.lobbies.lock().await.is_empty(), "no bot without Y");
+        assert_eq!(state.queues.quick_play.lock().await.len(), 1, "still searching for players");
     }
 
     #[tokio::test]

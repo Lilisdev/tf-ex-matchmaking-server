@@ -39,12 +39,12 @@ are snake_case, and `Lobby` and its children are PascalCase, as in the existing 
 | ---------- | ---------------------------------------------------------------------------------------- |
 | `"humans"` | Other players only. Never a bot, however long the wait (the default).                    |
 | `"bots"`   | A match against a bot at once.                                                            |
-| `"bot:R"`  | A match at once against the bot of rating R (1200, 1500 or 1800), picked by the player. |
-| `"any"`    | Other players. After `QP_BOT_AFTER_SECS` (env, default 20) alone in the queue, a bot.     |
+| `"bot:R"`  | A match at once against the bot of rating R (667, 833 or 1000), picked by the player.   |
+| `"any"`    | Other players only (user 17/12: no bot joins by itself; a bot comes only with Y, `"bots"`). |
 
 What happens with a bot:
 - the searcher gets `QuickPlayMatchFound { lobby, room_peer_id }`. For `"bots"` it arrives
-  right away; for `"any"` it is pushed by the 1 s queue tick. This is the same message as a
+  right away (a bot comes only that way: Y, "bots" or "bot:R"). This is the same message as a
   human match;
 - the lobby is a normal `QuickPlay` lobby with `MaxPlayers` = local players + 1. The searcher's
   device is the host, and the bot is on the seat after the device's own players (seat 1 for a
@@ -136,7 +136,7 @@ least one rated match are listed. The server ignores requests sent less than 2 s
 | env                 | default | meaning                                                         |
 | ------------------- | ------- | --------------------------------------------------------------- |
 | `RATINGS_DIR`       | `/data` | The ratings are saved to `$RATINGS_DIR/quickplay-ratings.json`. |
-| `QP_BOT_AFTER_SECS` | `20`    | How long an `"any"` searcher waits alone before a bot joins.    |
+| `QP_BOT_AFTER_SECS` | -       | Removed (17/12): no bot joins a search by itself any more.      |
 
 - Every rated match saves the file atomically: the server writes `quickplay-ratings.json.tmp`
   and renames it over the old file.
