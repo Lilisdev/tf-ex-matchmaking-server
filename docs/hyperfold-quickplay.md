@@ -57,6 +57,49 @@ What happens with a bot:
 - at the end, the device sends `MatchEnded { winner_seat, ... }` as usual (seat of the bot if
   the bot won). With one device, its report alone decides the result.
 
+### Online bots (`QP_ONLINE_BOT_CMD`, user 18/12)
+
+When the server has `QP_ONLINE_BOT_CMD` set, the bot of a bot match is a network peer (tfbot-net
+on the dedicated server, a player like any other) instead of the host's lobby bot:
+- the lobby is the same (`MaxPlayers` = local players + 1), but the bot seat stays empty and is
+  kept: no Quick Play searcher is seated in that lobby, and `JoinLobby` on it is refused to
+  everybody but one device identified as a network bot (`Identify` player id starting with
+  `local:tfbot-`, `local_players` 1). `AddBot` on the kept seat is refused too;
+- the server runs the command at once (see the launcher contract below);
+- the network bot joins with `JoinLobby { room_id, is_player: true, local_players: 1 }` and sits
+  on the kept seat. The match is then a two-device Quick Play match: it starts as a human match
+  (every player ready, connections measured, 5 s grace or full lobby: it is full) and each
+  device sends its `MatchEnded`;
+- if no network bot sits within `QP_ONLINE_BOT_WAIT_SECS` (15 s), the host's lobby bot takes
+  the seat exactly as without the setting, and the lobby gets a `LobbyUpdate`; a player who is
+  already ready starts at once. The same happens if the command cannot start, or if the
+  network bot leaves the lobby before the match and the wait is over;
+- ratings: the network bot is a rated player (`local:tfbot-...`), so the human gets the whole
+  Glicko-2 change (not the half of a lobby bot match) and the bot a quarter of its own change
+  (section 4). On `RankedSeats`, the kept seat shows the ladder rating that was asked for, with
+  `Bot: true`, while it is empty and while its bot has no rated match yet; once the bot has a
+  rating, the seat shows it (`Bot: false`, like any rated player).
+
+Launcher contract. `QP_ONLINE_BOT_CMD` is split on whitespace into a program and its arguments
+(no shell, no quoting) and started detached for each bot match, stdin closed, each line of its
+stdout / stderr written to the server log (`online bot <room id>: ...`). The match is passed in
+its environment only:
+
+| env                | value                                                                    |
+| ------------------ | ------------------------------------------------------------------------ |
+| `QP_ROOM_ID`       | The room to join.                                                        |
+| `QP_BOT_RATING`    | The ladder rating asked for (667, 833 or 1000): the bot strength to run. |
+| `QP_MODE`          | The mode the match plays: 3 Last Man Standing, 4 Headhunters.           |
+| `QP_LOCAL_PLAYERS` | The searcher's local players (the bot is the archer after them).         |
+| `QP_IS_WIDE`       | `true` for a WiderSet lobby, else `false`.                               |
+| `QP_MM_URL`        | The server's websocket base, the `QP_MM_URL` of the server, else `ws://127.0.0.1:$PORT`. |
+
+The launched process must, within the wait: connect to `$QP_MM_URL/ws?version=...`, send
+`Identify { player_id: "local:tfbot-...", name }`, then `JoinLobby { room_id: $QP_ROOM_ID,
+name, is_player: true, local_players: 1 }` directly (a Quick Play lobby is not listed by
+`GetLobbies` before it starts, so tfbot-net's `--join-lobby` search by name does not find it),
+ready up and play as a joining peer, and send its `MatchEnded`. Its exit status is only logged.
+
 ## 3. Ratings on the lobby: `Lobby.RankedSeats`
 
 Every Quick Play `Lobby` (in `QuickPlayMatchFound`, `LobbyUpdate`, ...) carries
@@ -137,6 +180,9 @@ least one rated match are listed. The server ignores requests sent less than 2 s
 | ------------------- | ------- | --------------------------------------------------------------- |
 | `RATINGS_DIR`       | `/data` | The ratings are saved to `$RATINGS_DIR/quickplay-ratings.json`. |
 | `QP_BOT_AFTER_SECS` | -       | Removed (17/12): no bot joins a search by itself any more.      |
+| `QP_ONLINE_BOT_CMD` | unset   | Bot matches wait for an online bot this command launches (section 2). Unset: the lobby bot at once. |
+| `QP_ONLINE_BOT_WAIT_SECS` | `15` | Seconds a bot match waits for its online bot before the lobby bot plays. |
+| `QP_MM_URL`         | `ws://127.0.0.1:$PORT` | The websocket base given to the online bot launcher. |
 
 - Every rated match saves the file atomically: the server writes `quickplay-ratings.json.tmp`
   and renames it over the old file.
