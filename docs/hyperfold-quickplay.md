@@ -65,13 +65,20 @@ on the dedicated server, a player like any other) instead of the host's lobby bo
   kept: no Quick Play searcher is seated in that lobby, and `JoinLobby` on it is refused to
   everybody but one device identified as a network bot (`Identify` player id starting with
   `local:tfbot-`, `local_players` 1). `AddBot` on the kept seat is refused too;
+- the lobby plays a concrete tower instead of a random one: the server picks one of
+  `QP_ONLINE_BOT_MAPS` (TF.EX Versus map ids, default `0,3,10,4,5,2`: SACRED GROUND, FLIGHT,
+  TOWERFORGE, MIRAGE, THORNWOOD, BACKFIRE, the towers the bot's engine loads) at random, puts it
+  in `GameData.MapId` and keeps it when the match starts (a bot's engine cannot start from the
+  random tower, `-1`). TF.EX's netplay map screen selects the lobby's `MapId` (`-1` = the random
+  button) and confirms it, so both devices play that tower;
 - the server runs the command at once (see the launcher contract below);
 - the network bot joins with `JoinLobby { room_id, is_player: true, local_players: 1 }` and sits
   on the kept seat. The match is then a two-device Quick Play match: it starts as a human match
   (every player ready, connections measured, 5 s grace or full lobby: it is full) and each
   device sends its `MatchEnded`;
 - if no network bot sits within `QP_ONLINE_BOT_WAIT_SECS` (15 s), the host's lobby bot takes
-  the seat exactly as without the setting, and the lobby gets a `LobbyUpdate`; a player who is
+  the seat exactly as without the setting (`MapId` back to `-1`, a random tower), and the lobby
+  gets a `LobbyUpdate`; a player who is
   already ready starts at once. The same happens if the command cannot start, or if the
   network bot leaves the lobby before the match and the wait is over;
 - ratings: the network bot is a rated player (`local:tfbot-...`), so the human gets the whole
@@ -92,6 +99,7 @@ its environment only:
 | `QP_MODE`          | The mode the match plays: 3 Last Man Standing, 4 Headhunters.           |
 | `QP_LOCAL_PLAYERS` | The searcher's local players (the bot is the archer after them).         |
 | `QP_IS_WIDE`       | `true` for a WiderSet lobby, else `false`.                               |
+| `QP_MAP_ID`        | The TF.EX Versus map id the match plays (one of `QP_ONLINE_BOT_MAPS`, the lobby's `MapId`). |
 | `QP_MM_URL`        | The server's websocket base, the `QP_MM_URL` of the server, else `ws://127.0.0.1:$PORT`. |
 
 The launched process must, within the wait: connect to `$QP_MM_URL/ws?version=...`, send
@@ -182,6 +190,7 @@ least one rated match are listed. The server ignores requests sent less than 2 s
 | `QP_BOT_AFTER_SECS` | -       | Removed (17/12): no bot joins a search by itself any more.      |
 | `QP_ONLINE_BOT_CMD` | unset   | Bot matches wait for an online bot this command launches (section 2). Unset: the lobby bot at once. |
 | `QP_ONLINE_BOT_WAIT_SECS` | `15` | Seconds a bot match waits for its online bot before the lobby bot plays. |
+| `QP_ONLINE_BOT_MAPS` | `0,3,10,4,5,2` | Comma-separated TF.EX Versus map ids an online bot match picks its tower from (invalid entries skipped; none valid: the default). |
 | `QP_MM_URL`         | `ws://127.0.0.1:$PORT` | The websocket base given to the online bot launcher. |
 
 - Every rated match saves the file atomically: the server writes `quickplay-ratings.json.tmp`
