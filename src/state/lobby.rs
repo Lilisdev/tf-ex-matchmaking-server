@@ -489,8 +489,10 @@ impl Lobby {
     }
 
     /// Hyperfold: keeps an empty seat for an online bot asked for at `rating` (nobody else
-    /// takes it; `seat_online_bot` seats the bot, `replace_online_bot` the lobby bot).
-    pub fn reserve_online_bot_seat(&mut self, seat: usize, rating: i32) -> Result<(), String> {
+    /// takes it; `seat_online_bot` seats the bot, `replace_online_bot` the lobby bot). The match
+    /// plays the tower `map_id` (the bot's engine starts only from a concrete tower), kept at the
+    /// start by `set_quick_play_mode` while the seat is the online bot's.
+    pub fn reserve_online_bot_seat(&mut self, seat: usize, rating: i32, map_id: i32) -> Result<(), String> {
         if seat >= self.max_players() {
             return Err(format!("No seat {}", seat));
         }
@@ -502,6 +504,7 @@ impl Lobby {
             rating,
             requested_at: Instant::now(),
         });
+        self.game_data.map_id = map_id;
         Ok(())
     }
 
@@ -541,6 +544,8 @@ impl Lobby {
             return Ok(false);
         };
         self.online_bot_seat = None;
+        // The lobby bot plays a random tower, as without an online bot.
+        self.game_data.map_id = -1;
         // The players who readied while waiting stay ready (add_bot unreadies them).
         let ready: Vec<usize> = self.players.iter().filter(|p| p.ready).map(|p| p.seat).collect();
         self.add_quick_play_bot(kept.seat, kept.rating)?;
@@ -559,10 +564,13 @@ impl Lobby {
 
     /// A Quick Play match the server made against a bot (nobody else joins it).
     /// Hyperfold (user, 11/12): Quick Play plays a random Versus tower at once, Last Man Standing
-    /// one against one, Headhunters at three or four. Called when the match starts.
+    /// one against one, Headhunters at three or four. Called when the match starts. An online
+    /// bot match keeps the concrete tower `reserve_online_bot_seat` chose.
     pub fn set_quick_play_mode(&mut self) {
         self.game_data.mode = quick_play_mode_for(self.players.len());
-        self.game_data.map_id = -1;
+        if self.online_bot_seat.is_none() {
+            self.game_data.map_id = -1;
+        }
     }
 
     pub fn is_bot_match(&self) -> bool {

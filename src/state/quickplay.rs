@@ -407,13 +407,15 @@ impl AppState {
         lobby.add_guests(&owner, searcher.local_players);
         let online_bot = match self.online_bot() {
             Some(config) => {
-                lobby.reserve_online_bot_seat(searcher.local_players, bot_rating)?;
+                let map_id = config.pick_map();
+                lobby.reserve_online_bot_seat(searcher.local_players, bot_rating, map_id)?;
                 let request = OnlineBotRequest {
                     room_id: lobby.room_id(),
                     bot_rating,
                     mode: lobby::quick_play_mode_for(searcher.local_players + 1),
                     local_players: searcher.local_players,
                     is_wide: searcher.is_wide,
+                    map_id,
                 };
                 match config.launch(&request) {
                     Ok(()) => true,
@@ -1289,12 +1291,63 @@ mod tests {
         let kept = lobby.ranked_seats().iter().find(|s| s.seat == 1).expect("the kept seat shows its rating");
         assert_eq!((kept.rating, kept.bot), (833, true));
 
+        let map_id = lobby.game_data().map_id;
+        assert!(
+            crate::state::online_bot::DEFAULT_ONLINE_BOT_MAPS.contains(&map_id),
+            "a concrete tower of the bot's list, not {}",
+            map_id
+        );
+
         let env = read_launch(&out).await;
         let expected = format!(
-            "QP_BOT_RATING=833\nQP_IS_WIDE=false\nQP_LOCAL_PLAYERS=1\nQP_MM_URL=ws://127.0.0.1:3170\nQP_MODE=3\nQP_ROOM_ID={}\n",
+            "QP_BOT_RATING=833\nQP_IS_WIDE=false\nQP_LOCAL_PLAYERS=1\nQP_MAP_ID={}\nQP_MM_URL=ws://127.0.0.1:3170\nQP_MODE=3\nQP_ROOM_ID={}\n",
+            map_id,
             lobby.room_id()
         );
         assert_eq!(env, expected);
+    }
+
+    #[test]
+    fn online_bot_maps_come_from_the_list_or_the_default() {
+        use crate::state::online_bot::{OnlineBotConfig, DEFAULT_ONLINE_BOT_MAPS};
+        let config = OnlineBotConfig::new("bot", std::time::Duration::from_secs(1), None).unwrap();
+        assert_eq!(config.maps, DEFAULT_ONLINE_BOT_MAPS.to_vec());
+        assert_eq!(config.clone().with_maps(Some(" 7, x,-1 ,9")).maps, vec![7, 9]);
+        assert_eq!(config.clone().with_maps(Some("")).maps, DEFAULT_ONLINE_BOT_MAPS.to_vec());
+        assert_eq!(config.clone().with_maps(None).maps, DEFAULT_ONLINE_BOT_MAPS.to_vec());
+        let one = config.with_maps(Some("7"));
+        assert!((0..20).all(|_| one.pick_map() == 7));
+    }
+
+    #[tokio::test]
+    async fn online_bot_match_keeps_its_tower_when_it_starts() {
+        let addrs = ranked_state_addrs(2);
+        let out = std::env::temp_dir().join(format!("qp-online-bot-{}", uuid::Uuid::new_v4()));
+        let (state, _) = ranked_state(&addrs).await;
+        let state = state.with_online_bot(Some(recording_launcher(&out).with_maps(Some("10"))));
+        state
+            .identify_client(addrs[1], "local:tfbot-0123456789abcdef".to_string(), "TFBOT".to_string())
+            .await
+            .unwrap();
+
+        let QuickPlayOutcome::Seated { lobby, .. } = state
+            .enter_quick_play(addrs[0], "solo".to_string(), false, 1, Opponents::Bots)
+            .await
+        else {
+            panic!("expected the bot match at once");
+        };
+        assert_eq!(lobby.game_data().map_id, 10);
+        assert!(read_launch(&out).await.contains("QP_MAP_ID=10\n"));
+
+        state
+            .join_lobby(lobby.room_id(), addrs[1], "TFBOT".to_string(), true, 1)
+            .await
+            .expect("the network bot takes the kept seat");
+        let mut lobbies = state.lobbies.lock().await;
+        let lobby = lobbies.first_mut().unwrap();
+        lobby.set_quick_play_mode();
+        assert_eq!(lobby.game_data().map_id, 10, "the online bot's tower at the start");
+        assert_eq!(lobby.game_data().mode, crate::constants::LAST_MAN_STANDING_MODE);
     }
 
     #[tokio::test]
@@ -1416,6 +1469,7 @@ mod tests {
         assert!(lobby.is_bot_match(), "the lobby bot after the wait");
         assert!(lobby.in_game(), "the ready player starts with the lobby bot");
         assert!(lobby.online_bot_waiting().is_none());
+        assert_eq!(lobby.game_data().map_id, -1, "the lobby bot plays a random tower");
         let bot = lobby.ranked_seats().iter().find(|s| s.bot).unwrap();
         assert_eq!((bot.seat, bot.rating), (1, 1000));
     }
@@ -1435,5 +1489,13 @@ mod tests {
         assert!(lobby.is_bot_match());
         assert!(!lobby.has_online_bot_seat());
         assert_eq!(lobby.players().len(), 2);
+        assert_eq!(lobby.game_data().map_id, -1, "a random tower");
+
+        state.lobbies.lock().await.first_mut().unwrap().set_all_ready();
+        state.quick_play_tick().await;
+        let lobbies = state.lobbies.lock().await;
+        let lobby = lobbies.first().unwrap();
+        assert!(lobby.in_game());
+        assert_eq!(lobby.game_data().map_id, -1, "still a random tower at the start");
     }
 }

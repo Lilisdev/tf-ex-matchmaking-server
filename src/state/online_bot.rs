@@ -11,10 +11,14 @@
 //! - `QP_MODE`: the game mode the match will play (3 Last Man Standing, 4 Headhunters),
 //! - `QP_LOCAL_PLAYERS`: the searcher's local players,
 //! - `QP_IS_WIDE`: `true` for a WiderSet lobby,
+//! - `QP_MAP_ID`: the Versus tower the match plays (one of `QP_ONLINE_BOT_MAPS`, kept as the
+//!   lobby's `map_id`: the bot's engine starts only from a concrete tower),
 //! - `QP_MM_URL`: the server's websocket base URL (`QP_MM_URL` of the server, else
 //!   `ws://127.0.0.1:<PORT>`).
 
 use std::{process::Stdio, time::Duration};
+
+use rand::seq::SliceRandom;
 
 use tokio::{
     io::{AsyncBufReadExt, AsyncRead, BufReader},
@@ -25,6 +29,10 @@ use tracing::{info, warn};
 /// Seconds a Quick Play bot match waits for its online bot before the lobby bot plays.
 pub const DEFAULT_ONLINE_BOT_WAIT_SECS: u64 = 15;
 
+/// TF.EX Versus map ids an online bot match may play (`QP_ONLINE_BOT_MAPS`): the towers the
+/// bot's engine loads (SACRED GROUND, FLIGHT, TOWERFORGE, MIRAGE, THORNWOOD, BACKFIRE).
+pub const DEFAULT_ONLINE_BOT_MAPS: [i32; 6] = [0, 3, 10, 4, 5, 2];
+
 /// What the online bot launcher is told about the match it must join.
 #[derive(Debug, Clone, PartialEq)]
 pub struct OnlineBotRequest {
@@ -33,6 +41,7 @@ pub struct OnlineBotRequest {
     pub mode: i32,
     pub local_players: usize,
     pub is_wide: bool,
+    pub map_id: i32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -41,11 +50,13 @@ pub struct OnlineBotConfig {
     pub command: Vec<String>,
     pub wait: Duration,
     pub mm_url: Option<String>,
+    /// The towers an online bot match picks from (never empty).
+    pub maps: Vec<i32>,
 }
 
 impl OnlineBotConfig {
-    /// From `QP_ONLINE_BOT_CMD`, `QP_ONLINE_BOT_WAIT_SECS` and `QP_MM_URL` / `PORT`; None (the
-    /// lobby bot at once) when no command is set.
+    /// From `QP_ONLINE_BOT_CMD`, `QP_ONLINE_BOT_WAIT_SECS`, `QP_ONLINE_BOT_MAPS` and `QP_MM_URL` /
+    /// `PORT`; None (the lobby bot at once) when no command is set.
     pub fn from_env() -> Option<Self> {
         let command = std::env::var("QP_ONLINE_BOT_CMD").ok()?;
         let wait_secs = std::env::var("QP_ONLINE_BOT_WAIT_SECS")
@@ -59,7 +70,9 @@ impl OnlineBotConfig {
                 .unwrap_or(3000);
             Some(format!("ws://127.0.0.1:{}", port))
         });
+        let maps = std::env::var("QP_ONLINE_BOT_MAPS").ok();
         Self::new(&command, Duration::from_secs(wait_secs), mm_url)
+            .map(|config| config.with_maps(maps.as_deref()))
     }
 
     pub fn new(command: &str, wait: Duration, mm_url: Option<String>) -> Option<Self> {
@@ -71,7 +84,33 @@ impl OnlineBotConfig {
             command,
             wait,
             mm_url,
+            maps: DEFAULT_ONLINE_BOT_MAPS.to_vec(),
         })
+    }
+
+    /// The towers from a comma-separated list of map ids (`QP_ONLINE_BOT_MAPS`); entries that are
+    /// not ids >= 0 are skipped, and no valid entry keeps `DEFAULT_ONLINE_BOT_MAPS`.
+    pub fn with_maps(mut self, list: Option<&str>) -> Self {
+        let maps: Vec<i32> = list
+            .unwrap_or("")
+            .split(',')
+            .filter_map(|id| id.trim().parse::<i32>().ok())
+            .filter(|id| *id >= 0)
+            .collect();
+        self.maps = if maps.is_empty() {
+            DEFAULT_ONLINE_BOT_MAPS.to_vec()
+        } else {
+            maps
+        };
+        self
+    }
+
+    /// A random tower of `maps` for one online bot match.
+    pub fn pick_map(&self) -> i32 {
+        *self
+            .maps
+            .choose(&mut rand::thread_rng())
+            .unwrap_or(&DEFAULT_ONLINE_BOT_MAPS[0])
     }
 
     /// Starts the launcher for one match, detached: its output goes to the log and it is
@@ -85,6 +124,7 @@ impl OnlineBotConfig {
             .env("QP_MODE", request.mode.to_string())
             .env("QP_LOCAL_PLAYERS", request.local_players.to_string())
             .env("QP_IS_WIDE", request.is_wide.to_string())
+            .env("QP_MAP_ID", request.map_id.to_string())
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
