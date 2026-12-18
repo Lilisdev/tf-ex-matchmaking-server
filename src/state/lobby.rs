@@ -84,6 +84,16 @@ pub struct QuickPlayBot {
     pub rating: i32,
 }
 
+/// Hyperfold: a Quick Play bot seat kept for an online bot (a `local:tfbot-` client) the server
+/// launched (`QP_ONLINE_BOT_CMD`): only such a client takes it; the ladder rating it was asked
+/// for is shown on it while it is empty.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct OnlineBotSeat {
+    pub seat: usize,
+    pub rating: i32,
+    pub requested_at: Instant,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct Lobby {
@@ -128,6 +138,9 @@ pub struct Lobby {
     /// Hyperfold: the fixed ratings of the bots the server seated in this Quick Play lobby.
     #[serde(skip)]
     quick_play_bots: Vec<QuickPlayBot>,
+    /// Hyperfold: the seat kept for an online bot (until the lobby bot replaces it).
+    #[serde(skip)]
+    online_bot_seat: Option<OnlineBotSeat>,
     #[serde(skip)]
     origin: Option<Location>,
     #[serde(skip)]
@@ -353,6 +366,7 @@ impl Lobby {
         self.max_players()
             .saturating_sub(self.players.len())
             .saturating_sub(self.closed_empty_seats())
+            .saturating_sub(usize::from(self.online_bot_waiting().is_some()))
     }
 
     fn addr_of_peer(&self, peer: &str) -> Option<String> {
@@ -474,12 +488,80 @@ impl Lobby {
         Ok(())
     }
 
+    /// Hyperfold: keeps an empty seat for an online bot asked for at `rating` (nobody else
+    /// takes it; `seat_online_bot` seats the bot, `replace_online_bot` the lobby bot).
+    pub fn reserve_online_bot_seat(&mut self, seat: usize, rating: i32) -> Result<(), String> {
+        if seat >= self.max_players() {
+            return Err(format!("No seat {}", seat));
+        }
+        if self.players.iter().any(|p| p.seat == seat) {
+            return Err(format!("Seat {} is taken", seat));
+        }
+        self.online_bot_seat = Some(OnlineBotSeat {
+            seat,
+            rating,
+            requested_at: Instant::now(),
+        });
+        Ok(())
+    }
+
+    /// A lobby with a seat kept for an online bot (filled or not): nobody else joins it.
+    pub fn has_online_bot_seat(&self) -> bool {
+        self.online_bot_seat.is_some()
+    }
+
+    /// The seat kept for an online bot (filled or not).
+    pub fn online_bot_seat(&self) -> Option<OnlineBotSeat> {
+        self.online_bot_seat
+    }
+
+    /// The seat kept for an online bot while nobody sits on it.
+    pub fn online_bot_waiting(&self) -> Option<OnlineBotSeat> {
+        self.online_bot_seat
+            .filter(|kept| !self.players.iter().any(|p| p.seat == kept.seat))
+    }
+
+    /// Seats the online bot's main player on the kept seat.
+    pub fn seat_online_bot(&mut self, mut member: Player) -> Result<(), String> {
+        let kept = self
+            .online_bot_waiting()
+            .ok_or("No seat waits for an online bot".to_string())?;
+        member.seat = kept.seat;
+        self.players.push(member);
+        self.membership_changed_at = Some(Instant::now());
+        self.is_connectivity_settled = false;
+        self.refresh_checking_connections();
+        Ok(())
+    }
+
+    /// The fallback: the lobby bot of the host's device (`add_quick_play_bot`) on the seat that
+    /// still waits for an online bot. Returns false when no seat waits.
+    pub fn replace_online_bot(&mut self) -> Result<bool, String> {
+        let Some(kept) = self.online_bot_waiting() else {
+            return Ok(false);
+        };
+        self.online_bot_seat = None;
+        // The players who readied while waiting stay ready (add_bot unreadies them).
+        let ready: Vec<usize> = self.players.iter().filter(|p| p.ready).map(|p| p.seat).collect();
+        self.add_quick_play_bot(kept.seat, kept.rating)?;
+        for p in self.players.iter_mut().filter(|p| ready.contains(&p.seat)) {
+            p.ready = true;
+        }
+        Ok(true)
+    }
+
+    #[cfg(test)]
+    pub fn backdate_online_bot_seat(&mut self, secs: u64) {
+        if let Some(kept) = self.online_bot_seat.as_mut() {
+            kept.requested_at = Instant::now() - std::time::Duration::from_secs(secs);
+        }
+    }
+
     /// A Quick Play match the server made against a bot (nobody else joins it).
     /// Hyperfold (user, 11/12): Quick Play plays a random Versus tower at once, Last Man Standing
     /// one against one, Headhunters at three or four. Called when the match starts.
     pub fn set_quick_play_mode(&mut self) {
-        let archers = self.players.len();
-        self.game_data.mode = if archers >= 3 { crate::constants::HEAD_HUNTERS_MODE } else { crate::constants::LAST_MAN_STANDING_MODE };
+        self.game_data.mode = quick_play_mode_for(self.players.len());
         self.game_data.map_id = -1;
     }
 
@@ -769,6 +851,9 @@ impl Lobby {
         if seat >= self.max_players() {
             return Err(format!("No seat {}", seat));
         }
+        if self.online_bot_waiting().map(|kept| kept.seat) == Some(seat) {
+            return Err(format!("Seat {} waits for an online bot", seat));
+        }
         if self.players.iter().any(|p| p.seat == seat) {
             return Err(format!("Seat {} is taken", seat));
         }
@@ -1010,6 +1095,15 @@ pub struct Player {
 /// The name of a lobby bot (AddBot): its device's players know it by it.
 pub const BOT_NAME: &str = "BOT";
 
+/// The mode a Quick Play match of this many archers plays (`Lobby::set_quick_play_mode`).
+pub fn quick_play_mode_for(archers: usize) -> i32 {
+    if archers >= 3 {
+        crate::constants::HEAD_HUNTERS_MODE
+    } else {
+        crate::constants::LAST_MAN_STANDING_MODE
+    }
+}
+
 pub fn is_valid_local_players(local_players: usize) -> bool {
     (1..=MAX_LOCAL_PLAYERS).contains(&local_players)
 }
@@ -1221,6 +1315,7 @@ impl LobbyBuilder {
             closed_seats: vec![],
             kept_code: None,
             quick_play_bots: vec![],
+            online_bot_seat: None,
             origin: self.origin,
             membership_changed_at: None,
             all_ready_since: None,

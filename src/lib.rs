@@ -152,13 +152,24 @@ pub async fn run(ranking: Arc<dyn Ranking>) {
 
     tracing::info!("Clients need TF.EX {} or newer", min_client_version);
 
+    let online_bot = state::online_bot::OnlineBotConfig::from_env();
+    match &online_bot {
+        Some(config) => tracing::info!(
+            "Quick Play bot matches wait {} s for an online bot launched by {:?}",
+            config.wait.as_secs(),
+            config.command
+        ),
+        None => tracing::info!("QP_ONLINE_BOT_CMD is not set: Quick Play bots are lobby bots"),
+    }
+
     let assets_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets");
     let state = Arc::new(
         AppState::new()
             .with_ranking(ranking)
             .with_relay(relay)
             .with_reports(reports)
-            .with_min_client_version(min_client_version),
+            .with_min_client_version(min_client_version)
+            .with_online_bot(online_bot),
     );
 
     let metrics_port = std::env::var("METRICS_PORT")

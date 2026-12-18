@@ -607,7 +607,31 @@ impl Ranking for QuickPlayRanking {
     }
 
     fn quick_play_seats(&self, lobby: &Lobby, clients: &HashMap<IpV4V6, Client>) -> Vec<RankedSeat> {
-        self.seats_view(&rated_seats(lobby, clients))
+        let seats = rated_seats(lobby, clients);
+        let mut view = self.seats_view(&seats);
+        // Hyperfold (online bots, user 18/12): the seat kept for an online bot shows the ladder
+        // rating it was asked for, empty or while its bot has no rated match yet.
+        if let Some(kept) = lobby.online_bot_seat() {
+            let unrated_bot = match seats.iter().find(|s| s.seat() == kept.seat) {
+                None => true,
+                Some(RatedSeat::Player { player_id, .. }) => {
+                    self.rating_of(player_id).map(|r| r.matches == 0).unwrap_or(true)
+                }
+                Some(_) => false,
+            };
+            if unrated_bot {
+                view.retain(|s| s.seat != kept.seat);
+                view.push(RankedSeat {
+                    seat: kept.seat,
+                    rating: kept.rating,
+                    provisional: false,
+                    delta: None,
+                    bot: true,
+                });
+                view.sort_by_key(|s| s.seat);
+            }
+        }
+        view
     }
 }
 

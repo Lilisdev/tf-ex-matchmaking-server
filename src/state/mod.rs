@@ -8,6 +8,7 @@ pub mod end_game;
 pub mod host_controls;
 pub mod lobby;
 pub mod match_report;
+pub mod online_bot;
 pub mod queue;
 pub mod quickplay;
 pub mod series;
@@ -68,6 +69,7 @@ pub struct AppState {
     draining: Arc<AtomicBool>,
     min_client_version: Option<ExVersion>,
     ranking: Arc<dyn Ranking>,
+    online_bot: Option<Arc<online_bot::OnlineBotConfig>>,
 }
 
 impl AppState {
@@ -87,7 +89,18 @@ impl AppState {
             draining: Arc::new(AtomicBool::new(false)),
             min_client_version: None,
             ranking: Arc::new(NoRanking),
+            online_bot: None,
         }
+    }
+
+    /// Hyperfold: Quick Play bot matches wait for an online bot this config launches.
+    pub fn with_online_bot(mut self, online_bot: Option<online_bot::OnlineBotConfig>) -> Self {
+        self.online_bot = online_bot.map(Arc::new);
+        self
+    }
+
+    pub fn online_bot(&self) -> Option<Arc<online_bot::OnlineBotConfig>> {
+        self.online_bot.clone()
     }
 
     pub fn with_relay(mut self, relay: Option<Arc<Relay>>) -> Self {
@@ -665,12 +678,26 @@ impl AppState {
     ) -> Result<String, String> {
         let room_id = lobby.room_id();
 
+        // Hyperfold: the seat a Quick Play bot match keeps for its online bot is taken by one
+        // network bot (`local:tfbot-...`, one local player) only; it is not a free seat.
+        let takes_online_bot_seat = is_player
+            && local_players == 1
+            && lobby.online_bot_waiting().is_some()
+            && self
+                .clients
+                .lock()
+                .await
+                .iter()
+                .find(|((ipv4, ipv6), _)| *ipv4 == addr || *ipv6 == Some(addr))
+                .and_then(|(_, client)| client.player_id.as_deref().map(crate::quickplay_ranking::is_tfbot))
+                .unwrap_or(false);
+
         if is_player {
             if !is_valid_local_players(local_players) {
                 return Err("Invalid local player count".to_string());
             }
 
-            if lobby.free_seats() < local_players {
+            if !takes_online_bot_seat && lobby.free_seats() < local_players {
                 return Err(format!("Lobby {} is full", room_id));
             }
 
@@ -710,7 +737,11 @@ impl AppState {
             false,
         );
 
-        if is_player {
+        if takes_online_bot_seat {
+            lobby.seat_online_bot(member)?;
+            info!("Online bot {} took its seat in {}", client.label(), lobby.room_id());
+            self.refresh_quick_play_seats(lobby, &clients);
+        } else if is_player {
             lobby.add_player_device(member, local_players);
             lobby.promote_host_if_needed();
         } else {

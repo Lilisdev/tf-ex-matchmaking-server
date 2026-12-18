@@ -2,7 +2,7 @@ use std::{collections::HashMap, net::SocketAddr, time::Instant};
 
 use metrics::{counter, histogram};
 use rand::Rng;
-use tracing::info;
+use tracing::{info, warn};
 
 use crate::{
     constants::{MAX_PLAYERS, QUICK_PLAY_AUTO_START_GRACE_SECS, SERVER_UPDATED_MESSAGE},
@@ -14,6 +14,7 @@ use crate::{
 
 use super::{
     client::Room,
+    online_bot::OnlineBotRequest,
     lobby::{self, is_valid_local_players, Lobby, Player},
     queue::{QueueCounts, QueueEntry},
     AppState,
@@ -337,6 +338,8 @@ impl AppState {
     /// Hyperfold: a Quick Play match against a bot. The searcher's device is the host and plays
     /// the bot (a lobby bot, as AddBot) on the seat after its own players; the bot's fixed rating
     /// is the one of `BOT_LADDER` nearest to the searcher's rating. Nobody else joins it.
+    /// With `QP_ONLINE_BOT_CMD` (user 18/12) the seat is kept for an online bot the command
+    /// launches (`online_bot`); `fall_back_to_lobby_bots` seats the lobby bot if none comes.
     async fn make_bot_match(
         &self,
         searcher: &QuickplayQueued,
@@ -402,7 +405,30 @@ impl AppState {
             .build();
 
         lobby.add_guests(&owner, searcher.local_players);
-        lobby.add_quick_play_bot(searcher.local_players, bot_rating)?;
+        let online_bot = match self.online_bot() {
+            Some(config) => {
+                lobby.reserve_online_bot_seat(searcher.local_players, bot_rating)?;
+                let request = OnlineBotRequest {
+                    room_id: lobby.room_id(),
+                    bot_rating,
+                    mode: lobby::quick_play_mode_for(searcher.local_players + 1),
+                    local_players: searcher.local_players,
+                    is_wide: searcher.is_wide,
+                };
+                match config.launch(&request) {
+                    Ok(()) => true,
+                    Err(err) => {
+                        warn!("Quickplay online bot for {}: {}, lobby bot instead", lobby.room_id(), err);
+                        lobby.replace_online_bot()?;
+                        false
+                    }
+                }
+            }
+            None => {
+                lobby.add_quick_play_bot(searcher.local_players, bot_rating)?;
+                false
+            }
+        };
         {
             let clients = self.clients.lock().await;
             self.refresh_quick_play_seats(&mut lobby, &clients);
@@ -413,9 +439,10 @@ impl AppState {
         histogram!(telemetry::QUICKPLAY_WAIT_SECONDS)
             .record(searcher.queued_at.elapsed().as_secs_f64());
         info!(
-            "Quickplay bot match {} : {} vs BOT {}",
+            "Quickplay bot match {} : {} vs {} BOT {}",
             lobby.room_id(),
             searcher.addr,
+            if online_bot { "online" } else { "lobby" },
             bot_rating
         );
 
@@ -452,6 +479,7 @@ impl AppState {
             .filter(|l| {
                 l.kind() == LobbyKind::QuickPlay
                     && !l.is_bot_match()
+                    && !l.has_online_bot_seat()
                     && !l.in_game()
                     && l.free_seats() >= local_players
                     && lobby_is_wide(l) == is_wide
@@ -468,10 +496,47 @@ impl AppState {
             return;
         }
 
+        self.fall_back_to_lobby_bots().await;
         self.drain_queue_into_open_lobbies().await;
         // User 17/12: no bot joins a search by itself (a bot comes only with Y: "bots" / "bot:N").
         self.auto_start_quick_play_lobbies().await;
         self.push_queue_status().await;
+    }
+
+    /// Hyperfold: a bot match whose online bot did not sit within the wait plays the lobby
+    /// bot (as without `QP_ONLINE_BOT_CMD`); its players get the lobby update.
+    async fn fall_back_to_lobby_bots(&self) {
+        let Some(config) = self.online_bot() else {
+            return;
+        };
+        let mut replaced: Vec<String> = vec![];
+
+        {
+            let mut lobbies = self.lobbies.lock().await;
+            let clients = self.clients.lock().await;
+
+            for lobby in lobbies.iter_mut() {
+                let Some(kept) = lobby.online_bot_waiting() else {
+                    continue;
+                };
+                if lobby.in_game() || kept.requested_at.elapsed() < config.wait {
+                    continue;
+                }
+                match lobby.replace_online_bot() {
+                    Ok(true) => {
+                        self.refresh_quick_play_seats(lobby, &clients);
+                        replaced.push(lobby.room_id());
+                    }
+                    Ok(false) => {}
+                    Err(err) => warn!("Quickplay lobby bot fallback in {}: {}", lobby.room_id(), err),
+                }
+            }
+        }
+
+        for room_id in replaced {
+            info!("Quickplay {}: no online bot, the lobby bot plays", room_id);
+            let _ = self.send_lobby_update(room_id).await;
+        }
     }
 
     async fn drain_queue_into_open_lobbies(&self) {
@@ -1172,5 +1237,203 @@ mod tests {
         assert_eq!(profile.matches, Some(0));
         let json = serde_json::to_string(&ServerMsg::PlayerProfile { rank: None, profile: Some(profile) }).unwrap();
         assert!(json.contains("\"provisional\":true") && json.contains("\"matches\":0"));
+    }
+
+    /// A launcher that writes its QP_ environment to `out` (the command is split on spaces).
+    fn recording_launcher(out: &std::path::Path) -> crate::state::online_bot::OnlineBotConfig {
+        let script = out.with_extension("sh");
+        std::fs::write(&script, "env | grep '^QP_' | sort > \"$1.tmp\" && mv \"$1.tmp\" \"$1\"\n").unwrap();
+        crate::state::online_bot::OnlineBotConfig::new(
+            &format!("sh {} {}", script.display(), out.display()),
+            std::time::Duration::from_secs(15),
+            Some("ws://127.0.0.1:3170".to_string()),
+        )
+        .unwrap()
+    }
+
+    async fn online_bot_state(
+        addrs: &[SocketAddr],
+    ) -> (AppState, std::path::PathBuf, std::sync::Arc<crate::quickplay_ranking::QuickPlayRanking>) {
+        let out = std::env::temp_dir().join(format!("qp-online-bot-{}", uuid::Uuid::new_v4()));
+        let (state, ranking) = ranked_state(addrs).await;
+        let state = state.with_online_bot(Some(recording_launcher(&out)));
+        (state, out, ranking)
+    }
+
+    async fn read_launch(out: &std::path::Path) -> String {
+        for _ in 0..100 {
+            if let Ok(text) = std::fs::read_to_string(out) {
+                let _ = std::fs::remove_file(out);
+                let _ = std::fs::remove_file(out.with_extension("sh"));
+                return text;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        panic!("the online bot launcher never ran");
+    }
+
+    #[tokio::test]
+    async fn online_bot_command_gets_the_match_in_its_environment() {
+        let addrs = ranked_state_addrs(1);
+        let (state, out, _) = online_bot_state(&addrs).await;
+
+        let QuickPlayOutcome::Seated { lobby, .. } = state
+            .enter_quick_play(addrs[0], "solo".to_string(), false, 1, Opponents::Bot(833))
+            .await
+        else {
+            panic!("expected the bot match at once");
+        };
+        assert!(!lobby.is_bot_match(), "no lobby bot while the online bot comes");
+        assert_eq!(lobby.players().len(), 1);
+        assert_eq!(lobby.free_seats(), 0, "the kept seat is not free");
+        let kept = lobby.ranked_seats().iter().find(|s| s.seat == 1).expect("the kept seat shows its rating");
+        assert_eq!((kept.rating, kept.bot), (833, true));
+
+        let env = read_launch(&out).await;
+        let expected = format!(
+            "QP_BOT_RATING=833\nQP_IS_WIDE=false\nQP_LOCAL_PLAYERS=1\nQP_MM_URL=ws://127.0.0.1:3170\nQP_MODE=3\nQP_ROOM_ID={}\n",
+            lobby.room_id()
+        );
+        assert_eq!(env, expected);
+    }
+
+    #[tokio::test]
+    async fn online_bot_seat_refuses_humans_and_other_local_clients() {
+        let addrs = ranked_state_addrs(3);
+        let (state, out, _) = online_bot_state(&addrs).await;
+        state
+            .identify_client(addrs[2], "local:someone".to_string(), "OTHER".to_string())
+            .await
+            .unwrap();
+
+        let QuickPlayOutcome::Seated { lobby, .. } = state
+            .enter_quick_play(addrs[0], "solo".to_string(), false, 1, Opponents::Bots)
+            .await
+        else {
+            panic!("expected the bot match at once");
+        };
+        read_launch(&out).await;
+
+        let searching = state
+            .enter_quick_play(addrs[1], "human".to_string(), false, 1, Opponents::Humans)
+            .await;
+        assert!(matches!(searching, QuickPlayOutcome::Queued(_)), "a searcher never gets the kept seat");
+        state.exit_quick_play(addrs[1]).await;
+
+        for addr in [addrs[1], addrs[2]] {
+            let joined = state
+                .join_lobby(lobby.room_id(), addr, "intruder".to_string(), true, 1)
+                .await;
+            assert!(joined.is_err(), "only a network bot takes the kept seat");
+        }
+        let lobbies = state.lobbies.lock().await;
+        assert_eq!(lobbies.first().unwrap().players().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn online_bot_takes_its_seat_and_is_rated_as_a_network_bot() {
+        let addrs = ranked_state_addrs(2);
+        let (state, out, ranking) = online_bot_state(&addrs).await;
+        state
+            .identify_client(addrs[0], "hf:LILI#14a67b".to_string(), "LILI".to_string())
+            .await
+            .unwrap();
+        state
+            .identify_client(addrs[1], "local:tfbot-0123456789abcdef".to_string(), "TFBOT".to_string())
+            .await
+            .unwrap();
+
+        let QuickPlayOutcome::Seated { lobby, .. } = state
+            .enter_quick_play(addrs[0], "LILI".to_string(), false, 1, Opponents::Bot(667))
+            .await
+        else {
+            panic!("expected the bot match at once");
+        };
+        read_launch(&out).await;
+
+        let (joined, _) = state
+            .join_lobby(lobby.room_id(), addrs[1], "TFBOT".to_string(), true, 1)
+            .await
+            .expect("the network bot takes the kept seat");
+        let bot = joined.players().into_iter().find(|p| p.addr() == addrs[1].to_string()).unwrap();
+        assert_eq!(bot.seat(), 1);
+        assert!(joined.is_full() && !joined.is_bot_match());
+        let shown = joined.ranked_seats().iter().find(|s| s.seat == 1).unwrap();
+        assert_eq!((shown.rating, shown.bot), (667, true), "the asked rating until the bot is rated");
+
+        // Seated, it is never replaced by the lobby bot.
+        state.lobbies.lock().await.first_mut().unwrap().backdate_online_bot_seat(3600);
+        state.quick_play_tick().await;
+        assert!(!state.lobbies.lock().await.first().unwrap().is_bot_match());
+
+        {
+            let mut lobbies = state.lobbies.lock().await;
+            let lobby = lobbies.first_mut().unwrap();
+            lobby.set_all_ready();
+            lobby.set_in_game(true);
+        }
+        state.handle_match_report(addrs[0], 0, None, None, None, None, None).await;
+        state.handle_match_report(addrs[1], 0, None, None, None, None, None).await;
+
+        let human = ranking.rating_of("hf:LILI#14a67b").unwrap();
+        let bot = ranking.rating_of("local:tfbot-0123456789abcdef").unwrap();
+        assert_eq!((human.matches, bot.matches), (1, 1));
+        let human_gain = human.glicko.rating - crate::glicko::START_RATING;
+        let bot_loss = crate::glicko::START_RATING - bot.glicko.rating;
+        assert!(human_gain > 0.0 && (human_gain - 4.0 * bot_loss).abs() < 1e-9, "the quarter rule");
+
+        let lobbies = state.lobbies.lock().await;
+        let shown = lobbies.first().unwrap().ranked_seats().iter().find(|s| s.seat == 1).unwrap().clone();
+        assert_eq!(shown.rating, bot.display_rating(), "its own rating once it has one");
+        assert!(!shown.bot);
+    }
+
+    #[tokio::test]
+    async fn lobby_bot_plays_when_no_online_bot_came() {
+        let addrs = ranked_state_addrs(1);
+        let (state, out, _) = online_bot_state(&addrs).await;
+
+        state
+            .enter_quick_play(addrs[0], "solo".to_string(), false, 1, Opponents::Bot(1000))
+            .await;
+        read_launch(&out).await;
+        state.lobbies.lock().await.first_mut().unwrap().set_all_ready();
+
+        state.quick_play_tick().await;
+        assert!(!state.lobbies.lock().await.first().unwrap().is_bot_match(), "still waiting");
+
+        state
+            .lobbies
+            .lock()
+            .await
+            .first_mut()
+            .unwrap()
+            .backdate_online_bot_seat(crate::state::online_bot::DEFAULT_ONLINE_BOT_WAIT_SECS);
+        state.quick_play_tick().await;
+
+        let lobbies = state.lobbies.lock().await;
+        let lobby = lobbies.first().unwrap();
+        assert!(lobby.is_bot_match(), "the lobby bot after the wait");
+        assert!(lobby.in_game(), "the ready player starts with the lobby bot");
+        assert!(lobby.online_bot_waiting().is_none());
+        let bot = lobby.ranked_seats().iter().find(|s| s.bot).unwrap();
+        assert_eq!((bot.seat, bot.rating), (1, 1000));
+    }
+
+    #[tokio::test]
+    async fn without_online_bot_command_the_lobby_bot_plays_at_once() {
+        let addrs = ranked_state_addrs(1);
+        let (state, _) = ranked_state(&addrs).await;
+        assert!(state.online_bot().is_none());
+
+        let QuickPlayOutcome::Seated { lobby, .. } = state
+            .enter_quick_play(addrs[0], "solo".to_string(), false, 1, Opponents::Bots)
+            .await
+        else {
+            panic!("expected the bot match at once");
+        };
+        assert!(lobby.is_bot_match());
+        assert!(!lobby.has_online_bot_seat());
+        assert_eq!(lobby.players().len(), 2);
     }
 }
