@@ -30,8 +30,9 @@ use tracing::{info, warn};
 pub const DEFAULT_ONLINE_BOT_WAIT_SECS: u64 = 15;
 
 /// TF.EX Versus map ids an online bot match may play (`QP_ONLINE_BOT_MAPS`): the towers the
-/// bot's engine loads (SACRED GROUND, FLIGHT, TOWERFORGE, MIRAGE, THORNWOOD, BACKFIRE).
-pub const DEFAULT_ONLINE_BOT_MAPS: [i32; 6] = [0, 3, 10, 4, 5, 2];
+/// bot's engine plays through (SACRED GROUND, FLIGHT, TOWERFORGE, MIRAGE). THORNWOOD (5) and
+/// BACKFIRE (2) load but their moving platforms / jump pads still stop the engine mid-match.
+pub const DEFAULT_ONLINE_BOT_MAPS: [i32; 4] = [0, 3, 10, 4];
 
 /// What the online bot launcher is told about the match it must join.
 #[derive(Debug, Clone, PartialEq)]

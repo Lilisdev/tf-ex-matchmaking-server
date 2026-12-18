@@ -66,8 +66,9 @@ on the dedicated server, a player like any other) instead of the host's lobby bo
   everybody but one device identified as a network bot (`Identify` player id starting with
   `local:tfbot-`, `local_players` 1). `AddBot` on the kept seat is refused too;
 - the lobby plays a concrete tower instead of a random one: the server picks one of
-  `QP_ONLINE_BOT_MAPS` (TF.EX Versus map ids, default `0,3,10,4,5,2`: SACRED GROUND, FLIGHT,
-  TOWERFORGE, MIRAGE, THORNWOOD, BACKFIRE, the towers the bot's engine loads) at random, puts it
+  `QP_ONLINE_BOT_MAPS` (TF.EX Versus map ids, default `0,3,10,4`: SACRED GROUND, FLIGHT,
+  TOWERFORGE, MIRAGE, the towers the bot's engine plays through; THORNWOOD 5 and BACKFIRE 2 can be
+  added once their moving platforms and jump pads are ported) at random, puts it
   in `GameData.MapId` and keeps it when the match starts (a bot's engine cannot start from the
   random tower, `-1`). TF.EX's netplay map screen selects the lobby's `MapId` (`-1` = the random
   button) and confirms it, so both devices play that tower;
@@ -190,7 +191,7 @@ least one rated match are listed. The server ignores requests sent less than 2 s
 | `QP_BOT_AFTER_SECS` | -       | Removed (17/12): no bot joins a search by itself any more.      |
 | `QP_ONLINE_BOT_CMD` | unset   | Bot matches wait for an online bot this command launches (section 2). Unset: the lobby bot at once. |
 | `QP_ONLINE_BOT_WAIT_SECS` | `15` | Seconds a bot match waits for its online bot before the lobby bot plays. |
-| `QP_ONLINE_BOT_MAPS` | `0,3,10,4,5,2` | Comma-separated TF.EX Versus map ids an online bot match picks its tower from (invalid entries skipped; none valid: the default). |
+| `QP_ONLINE_BOT_MAPS` | `0,3,10,4` | Comma-separated TF.EX Versus map ids an online bot match picks its tower from (invalid entries skipped; none valid: the default). |
 | `QP_MM_URL`         | `ws://127.0.0.1:$PORT` | The websocket base given to the online bot launcher. |
 
 - Every rated match saves the file atomically: the server writes `quickplay-ratings.json.tmp`
