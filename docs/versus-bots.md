@@ -1,0 +1,26 @@
+# Private Versus duel smoke test
+
+This feature is off unless `VS_BOT_ROOT` is configured. It is independent of Quick Play, the ratings database and the Quick Play launcher. Use a disposable matchmaking instance, loopback-only listeners (including relay and metrics), fresh data directories and a test browser profile. Do not point a test peer at public matchmaking.
+
+## Server prerequisites
+
+Set `VS_BOT_ROOT` to an absolute, operator-controlled directory outside the web root. The matchmaking account needs read/execute access, not write access. Its layout is:
+
+- `target/release/tfbot-net`: a trusted executable supporting the `VS_BOT_TICKET` join and `--game-dir`. **Do not use a legacy peer**: normal player joins cannot claim this seat.
+- `game/Content`: the server's private, licensed game data, never included in the repository or the client download. The launcher clears the environment, so a peer cannot rely on its usual home-relative game path.
+- `bots/`: install any of `warden.tfbot`, `oracle.tfbot`, `hammer.tfbot`, `berserker.tfbot`. Only these fixed names are resolved. Install the matching files, not user uploads.
+
+The peer connects to loopback on the matchmaking `PORT` (default 3000). No TURN configuration is forwarded. Direct connectivity in this test does not prove connectivity across the Internet. Allow up to two concurrent peers per process. Configure a separate process group supervisor for shutdown. Do not log request bodies, child environments or join tickets.
+
+## Protocol and limits
+
+`ServerBots` is an optional catalogue of IDs on the lobby. Omission means there is no server selector. The host can send `{"AddServerBot":{"seat":1,"bot":"lili.warden"}}` (zero-based). The server reserves a place for 20 seconds, starts the peer and accepts its single-use ticket on a loopback `JoinLobby`. The host never receives the ticket. `ServerBot` and `BotKind` come from matchmaking; a nickname is not evidence that a bot is hosted. No fallback to a local bot occurs. On refusal, consult the server log; there is no dedicated client rejection event yet.
+
+Only one human host and one server peer, Standard or Private, Last Man Standing, no series, no variants, normal width. Random resolves once to tower 0, 3 or 10 when the peer joins. An explicit tower is preserved. Remove the bot before changing settings. The peer plays one match; this does not implement a persistent rematch peer, mixed guest parties, co-op or ranked games.
+
+## Checks
+
+1. Run `cargo test --locked private_seat_is_exclusive_and_single_use`. Verify the catalogue is absent with the variable unset.
+2. Omit `warden.tfbot` from the client package and updates. Create a private Versus room. In Manage Seats choose an open seat, switch from THIS DEVICE to SERVER with left/right and select WARDEN. Check the league rank, the SERVER controller group and the separate remote peer. A built-in bot with the same label is not sufficient proof.
+3. Ready the human and start. Verify the gameplay connection, not just ping measurement or `Level`: check increasing received packet counts and changing remote inputs. Play through results. Reject any initialization timeout, early disconnect or desync. Check winner and scores, and compare the two recordings over nonempty common frames if available. A browser process exiting with status zero alone is not a pass.
+4. Check the child exits after the match or host departure. Also test removing the bot before start, then adding it again. Do not enable on live matchmaking solely on the strength of the loopback test.
