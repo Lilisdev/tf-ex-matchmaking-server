@@ -940,7 +940,7 @@ impl Lobby {
         if target == from {
             return Err("Already the host".to_string());
         }
-        if !self.players.iter().any(|p| p.addr == target && !p.is_guest()) {
+        if !self.players.iter().any(|p| p.addr == target && !p.is_guest() && !p.server_bot) {
             return Err("No main player on that device".to_string());
         }
         for p in self.players.iter_mut() {

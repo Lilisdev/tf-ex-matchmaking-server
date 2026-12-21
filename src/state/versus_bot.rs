@@ -27,7 +27,7 @@ fn filename(kind: &str) -> Result<&'static str, String> {
 }
 pub(super) fn catalogue() -> Vec<String> {
     let Some(root) = std::env::var_os("VS_BOT_ROOT").map(PathBuf::from) else { return vec![] };
-    if !root.is_absolute() || !root.join("target/release/tfbot-net").is_file() { return vec![]; }
+    if !root.is_absolute() || !root.join("game/Content").is_dir() || !root.join("target/release/tfbot-net").is_file() { return vec![]; }
     ["lili.hammer", "lili.berserker", "lili.oracle", "lili.warden"].into_iter()
         .filter(|id| root.join("bots").join(format!("{}.tfbot", filename(id).unwrap())).is_file())
         .map(str::to_owned).collect()
@@ -52,7 +52,7 @@ impl AppState {
         if self.is_draining() { return Err("Server restarting".into()); }
         let root = PathBuf::from(std::env::var_os("VS_BOT_ROOT").ok_or("Server bots disabled")?);
         let bot = root.join("bots").join(format!("{}.tfbot", filename(kind)?));
-        if !root.is_absolute() || !bot.is_file() { return Err("Bot unavailable".into()); }
+        if !root.is_absolute() || !root.join("game/Content").is_dir() || !bot.is_file() { return Err("Bot unavailable".into()); }
         let permit = CAPACITY.try_acquire().map_err(|_| "All server bots busy")?;
         let mut lobbies = self.lobbies.lock().await;
         let lobby = lobbies.iter_mut().find(|l| l.is_host_addr(&host.to_string())).ok_or("Only the host can add bots")?;
@@ -62,6 +62,7 @@ impl AppState {
         let launch = Command::new(root.join("target/release/tfbot-net"))
             .current_dir(&root).env_clear().env("VS_BOT_TICKET", ticket.to_string())
             .args(["--join-room", &room, "--server", &format!("ws://127.0.0.1:{port}"), "--bot"]).arg(bot)
+            .arg("--game-dir").arg(root.join("game"))
             .args(["--site", "hyperfold", "--start", "lobby", "--archer", "1", "--duration-secs", "3600"])
             .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).kill_on_drop(true).spawn();
         let mut child = launch.map_err(|_| { lobby.versus_pending = None; "Could not start server bot" })?;
@@ -147,6 +148,7 @@ mod tests {
         assert!(matches!(l.game_data().map_id, 0 | 3 | 10));
         let p = serde_json::to_value(l.players().into_iter().find(|p| p.seat()==2).unwrap()).unwrap();
         assert_eq!(p["ServerBot"], true); assert_eq!(p["BotKind"], "lili.hammer");
+        assert!(state.give_crown(host, 2).await.is_err());
         assert!(state.join_versus_bot(&room, other, &ticket).await.is_err());
     }
 }
