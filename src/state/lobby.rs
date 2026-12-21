@@ -530,6 +530,7 @@ impl Lobby {
             .online_bot_waiting()
             .ok_or("No seat waits for an online bot".to_string())?;
         member.seat = kept.seat;
+        member.server_bot = true;
         self.players.push(member);
         self.membership_changed_at = Some(Instant::now());
         self.is_connectivity_settled = false;
@@ -726,6 +727,8 @@ impl Lobby {
             addr: std::mem::take(&mut p.addr),
             room_peer_id: std::mem::take(&mut p.room_peer_id),
             is_host: p.is_host,
+            server_bot: p.server_bot,
+            bot_kind: p.bot_kind.take(),
             seat: p.seat,
             local_index: p.local_index,
             custom_variants,
@@ -856,6 +859,15 @@ impl Lobby {
 
     /// A bot on a free open seat: one more local player of the host's device (the host plays it).
     pub fn add_bot(&mut self, seat: usize) -> Result<(), String> {
+        self.add_device_bot(seat, None)
+    }
+
+    pub fn add_device_bot(&mut self, seat: usize, kind: Option<String>) -> Result<(), String> {
+        if let Some(id) = kind.as_deref() {
+            if id.is_empty() || id.len() > 48 || !id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_')) {
+                return Err("Invalid bot identifier".into());
+            }
+        }
         if seat >= self.max_players() {
             return Err(format!("No seat {}", seat));
         }
@@ -869,6 +881,7 @@ impl Lobby {
         let next = self.players.iter().filter(|p| p.addr == host.addr).map(|p| p.local_index).max().unwrap_or(0) + 1;
         let mut bot = Player::guest_from(&host, next);
         bot.name = BOT_NAME.to_string();
+        bot.bot_kind = kind;
         bot.seat = seat;
         self.closed_seats.retain(|s| *s != seat);
         self.players.push(bot);
@@ -1098,6 +1111,11 @@ pub struct Player {
     input_delay: Option<i32>,
     #[serde(default)]
     local_index: usize,
+    // Authoritative placement; never accept either field from a client's UpdatePlayer.
+    #[serde(skip_deserializing, default)]
+    server_bot: bool,
+    #[serde(skip_deserializing, default, skip_serializing_if = "Option::is_none")]
+    bot_kind: Option<String>,
 }
 
 /// The name of a lobby bot (AddBot): its device's players know it by it.
@@ -1141,6 +1159,8 @@ impl Player {
             platform: String::new(),
             input_delay: None,
             local_index: 0,
+            server_bot: false,
+            bot_kind: None,
         }
     }
 

@@ -64,12 +64,16 @@ impl AppState {
 
     /// The host adds a bot on a free seat, or removes one. Returns the lobby to update.
     pub async fn set_bot(&self, addr: SocketAddr, seat: usize, add: bool) -> Result<String, String> {
+        self.set_device_bot(addr, seat, add, None).await
+    }
+
+    pub async fn set_device_bot(&self, addr: SocketAddr, seat: usize, add: bool, bot: Option<String>) -> Result<String, String> {
         let (room_id, ()) = self
             .with_hosted_lobby(addr, |lobby| {
                 if lobby.in_game() || lobby.series_in_progress() {
                     return Err("Lobby already started".to_string());
                 }
-                if add { lobby.add_bot(seat) } else { lobby.remove_bot(seat) }
+                if add { lobby.add_device_bot(seat, bot) } else { lobby.remove_bot(seat) }
             })
             .await?;
         info!("{} {} a bot on seat {}", addr, if add { "adds" } else { "removes" }, seat);
@@ -280,12 +284,16 @@ mod tests {
     async fn host_adds_and_removes_bots() {
         let (state, host, guest, room) = two_in_a_lobby().await;
         assert!(state.set_bot(guest, 2, true).await.is_err(), "only the host");
-        state.set_bot(host, 2, true).await.unwrap();
+        assert!(state.set_device_bot(host, 2, true, Some("../bad".into())).await.is_err());
+        state.set_device_bot(host, 2, true, Some("lili.hammer".into())).await.unwrap();
         state.set_bot(host, 3, true).await.unwrap();
         assert!(state.set_bot(host, 3, true).await.is_err(), "seat taken");
         let l = lobby(&state, &room).await;
         let bots: Vec<_> = l.players().into_iter().filter(|p| p.name() == "BOT").collect();
         assert_eq!(bots.len(), 2);
+        let wire = serde_json::to_value(&bots[0]).unwrap();
+        assert_eq!(wire["BotKind"], "lili.hammer");
+        assert_eq!(wire["ServerBot"], false);
         assert!(bots.iter().all(|b| b.addr() == host.to_string() && b.is_guest()));
         assert_eq!(bots.iter().map(|b| b.local_index()).collect::<Vec<_>>(), vec![1, 2]);
         assert!(state.set_bot(host, 1, false).await.is_err(), "not a bot");

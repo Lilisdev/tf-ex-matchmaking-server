@@ -245,6 +245,8 @@ pub enum ClientMsg {
     /// host's device (its inputs are sent like the host's own), named BOT.
     AddBot {
         seat: usize,
+        #[serde(default)]
+        bot: Option<String>,
     },
     /// Hyperfold: the host removes a bot of its own device from a seat.
     RemoveBot {

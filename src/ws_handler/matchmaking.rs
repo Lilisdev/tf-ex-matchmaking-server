@@ -833,8 +833,8 @@ pub async fn handle_socket(
                             Err(err) => warn!("{} seat close refused : {}", who, err),
                         }
                     }
-                    ClientMsg::AddBot { seat } => {
-                        match cloned_state_recv.set_bot(ip, seat, true).await {
+                    ClientMsg::AddBot { seat, bot } => {
+                        match cloned_state_recv.set_device_bot(ip, seat, true, bot).await {
                             Ok(room_id) => {
                                 if let Err(err) = cloned_state_recv.send_lobby_update(room_id).await {
                                     warn!("Could not send lobby update (lobby likely gone): {}", err);
