@@ -123,6 +123,44 @@ mod tests {
     use super::*;
     use crate::state::test_support::*;
     #[tokio::test]
+    async fn invalid_settings_expiry_and_host_departure_do_not_admit_a_peer() {
+        let host = test_addr(1);
+        let bot = "127.0.0.1:38005".parse().unwrap();
+        let state = state_with_clients(&[host, bot]).await;
+        let mut lobby = lobby_payload(LobbyKind::Standard, "vs");
+        let room = state.add_lobby(&mut lobby, host, 1).await.unwrap().room_id();
+        let expired = {
+            let mut rooms = state.lobbies.lock().await;
+            let l = &mut rooms[0];
+            let mut game = l.game_data();
+            game.map_id = 10;
+            game.mode = 4;
+            l.update_settings(4, game.clone(), vec![]);
+            assert!(reserve(l, host, 1, "lili.warden").is_err());
+            game.mode = 3;
+            game.variants.push("custom".into());
+            l.update_settings(4, game.clone(), vec![]);
+            assert!(reserve(l, host, 1, "lili.warden").is_err());
+            game.variants.clear();
+            l.update_settings(4, game, vec![]);
+            l.set_seat_closed(1, true).unwrap();
+            assert!(reserve(l, host, 1, "lili.warden").is_err());
+            l.set_seat_closed(1, false).unwrap();
+            let ticket = reserve(l, host, 1, "lili.warden").unwrap();
+            assert!(l.set_seat_closed(1, true).is_err());
+            l.versus_pending.as_mut().unwrap().created -= WAIT;
+            ticket.to_string()
+        };
+        assert!(state.join_versus_bot(&room, bot, &expired).await.is_err());
+        let mut rooms = state.lobbies.lock().await;
+        let l = &mut rooms[0];
+        assert_eq!(l.game_data().map_id, 10);
+        assert_eq!(l.players().len(), 1);
+        l.remove_player_or_spectator(host.to_string());
+        assert!(!l.versus_busy());
+    }
+
+    #[tokio::test]
     async fn private_seat_is_exclusive_and_single_use() {
         let host = test_addr(1);
         let bot = "127.0.0.1:38003".parse().unwrap();
