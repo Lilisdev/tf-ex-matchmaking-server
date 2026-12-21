@@ -9,6 +9,7 @@ pub mod host_controls;
 pub mod lobby;
 pub mod match_report;
 pub mod online_bot;
+pub mod versus_bot;
 pub mod queue;
 pub mod quickplay;
 pub mod series;
@@ -693,6 +694,7 @@ impl AppState {
                 .unwrap_or(false);
 
         if is_player {
+            if lobby.versus_busy() { return Err("Server duel already reserved".into()); }
             if !is_valid_local_players(local_players) {
                 return Err("Invalid local player count".to_string());
             }
@@ -1088,6 +1090,7 @@ impl AppState {
             return Err("Cannot update lobby settings during a series".to_string());
         }
 
+        if lobby.versus_busy() { return Err("Remove the server bot before changing settings".into()); }
         lobby.update_settings(max_players, game_data, mods);
 
         Ok(lobby.room_id())

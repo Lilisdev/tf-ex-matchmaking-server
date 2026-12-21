@@ -145,6 +145,8 @@ pub enum ClientMsg {
         local_players: usize,
     },
     JoinLobby {
+        #[serde(default)]
+        bot_ticket: Option<String>,
         room_id: String,
         name: String,
         is_player: bool,
@@ -243,6 +245,7 @@ pub enum ClientMsg {
     },
     /// Hyperfold: the host adds a bot on a free seat. The bot is one more local player of the
     /// host's device (its inputs are sent like the host's own), named BOT.
+    AddServerBot { seat: usize, bot: String },
     AddBot {
         seat: usize,
         #[serde(default)]

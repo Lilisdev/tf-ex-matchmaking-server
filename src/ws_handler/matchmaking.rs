@@ -214,7 +214,7 @@ pub async fn handle_socket(
             let who = if matches!(msg, Ok(Message::Item(ClientMsg::KeepAlive {}))) {
                 String::new()
             } else {
-                debug!("Received message: {:?}", msg);
+                // A JoinLobby can contain a single-use bot reservation. Never log raw messages.
                 cloned_state_recv.client_label(ip).await
             };
 
@@ -315,6 +315,7 @@ pub async fn handle_socket(
                         }
                     }
                     ClientMsg::JoinLobby {
+                        bot_ticket,
                         room_id,
                         name,
                         is_player,
@@ -331,10 +332,12 @@ pub async fn handle_socket(
                             .leave_stale_lobbies(ip, Some(&room_id))
                             .await;
 
-                        match cloned_state_recv
-                            .join_lobby(room_id.clone(), ip, name, is_player, local_players)
-                            .await
-                        {
+                        let result = match bot_ticket {
+                            Some(ticket) if is_player && local_players == 1 => cloned_state_recv.join_versus_bot(&room_id, ip, &ticket).await,
+                            Some(_) => Err("Invalid server bot join".into()),
+                            None => cloned_state_recv.join_lobby(room_id.clone(), ip, name, is_player, local_players).await,
+                        };
+                        match result {
                             Ok((lobby, room_peer_id)) => {
                                 send_task_in_rcv
                                     .send(Message::Item(ServerMsg::JoinLobbyResponse {
@@ -831,6 +834,11 @@ pub async fn handle_socket(
                                 }
                             }
                             Err(err) => warn!("{} seat close refused : {}", who, err),
+                        }
+                    }
+                    ClientMsg::AddServerBot { seat, bot } => {
+                        if let Err(err) = cloned_state_recv.request_versus_bot(ip, seat, &bot).await {
+                            warn!("{} server bot refused: {}", who, err);
                         }
                     }
                     ClientMsg::AddBot { seat, bot } => {

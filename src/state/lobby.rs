@@ -142,6 +142,10 @@ pub struct Lobby {
     #[serde(skip)]
     online_bot_seat: Option<OnlineBotSeat>,
     #[serde(skip)]
+    pub(super) versus_pending: Option<super::versus_bot::Reservation>,
+    #[serde(default, skip_deserializing, skip_serializing_if = "Vec::is_empty")]
+    server_bots: Vec<String>,
+    #[serde(skip)]
     origin: Option<Location>,
     #[serde(skip)]
     membership_changed_at: Option<Instant>, //When a player deselect, select, change archers,...
@@ -840,6 +844,7 @@ impl Lobby {
 
     /// Closes or reopens a seat. A seat someone sits on can't be closed (kick first).
     pub fn set_seat_closed(&mut self, seat: usize, closed: bool) -> Result<(), String> {
+        if self.versus_busy() { return Err("Server duel already reserved".into()); }
         if seat >= self.max_players() {
             return Err(format!("No seat {}", seat));
         }
@@ -862,7 +867,19 @@ impl Lobby {
         self.add_device_bot(seat, None)
     }
 
+    pub fn versus_busy(&self) -> bool {
+        self.versus_pending.is_some() || (self.kind != LobbyKind::QuickPlay && self.players.iter().any(|p| p.server_bot))
+    }
+
+    pub(super) fn mark_versus_bot(&mut self, peer: &str, seat: usize, kind: String) {
+        let player = self.players.iter_mut().find(|p| p.room_peer_id == peer).expect("newly seated peer");
+        player.seat = seat;
+        player.server_bot = true;
+        player.bot_kind = Some(kind);
+    }
+
     pub fn add_device_bot(&mut self, seat: usize, kind: Option<String>) -> Result<(), String> {
+        if self.versus_busy() { return Err("Server duel already reserved".into()); }
         if let Some(id) = kind.as_deref() {
             if id.is_empty() || id.len() > 48 || !id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_')) {
                 return Err("Invalid bot identifier".into());
@@ -942,6 +959,7 @@ impl Lobby {
     }
 
     pub fn remove_player_or_spectator(&mut self, addr: String) {
+        if self.is_host_addr(&addr) { self.versus_pending = None; }
         let seated_before = self.players.len();
         self.players.retain(|p| p.addr() != addr);
         self.spectators.retain(|p| p.addr() != addr);
@@ -1344,6 +1362,8 @@ impl LobbyBuilder {
             kept_code: None,
             quick_play_bots: vec![],
             online_bot_seat: None,
+            versus_pending: None,
+            server_bots: super::versus_bot::catalogue(),
             origin: self.origin,
             membership_changed_at: None,
             all_ready_since: None,
