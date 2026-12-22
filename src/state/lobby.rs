@@ -568,11 +568,11 @@ impl Lobby {
     }
 
     /// A Quick Play match the server made against a bot (nobody else joins it).
-    /// Hyperfold (user, 11/12): Quick Play plays a random Versus tower at once, Last Man Standing
-    /// one against one, Headhunters at three or four. Called when the match starts. An online
+    /// Hyperfold (user, 11/12): Quick Play plays a random Versus tower at once, in
+    /// `QUICK_PLAY_MODE`. Called when the match starts. An online
     /// bot match keeps the concrete tower `reserve_online_bot_seat` chose.
     pub fn set_quick_play_mode(&mut self) {
-        self.game_data.mode = quick_play_mode_for(self.players.len());
+        self.game_data.mode = QUICK_PLAY_MODE;
         if self.online_bot_seat.is_none() {
             self.game_data.map_id = -1;
         }
@@ -1139,14 +1139,9 @@ pub struct Player {
 /// The name of a lobby bot (AddBot): its device's players know it by it.
 pub const BOT_NAME: &str = "BOT";
 
-/// The mode a Quick Play match of this many archers plays (`Lobby::set_quick_play_mode`).
-pub fn quick_play_mode_for(archers: usize) -> i32 {
-    if archers >= 3 {
-        crate::constants::HEAD_HUNTERS_MODE
-    } else {
-        crate::constants::LAST_MAN_STANDING_MODE
-    }
-}
+/// The mode of every Quick Play match, whatever the number of archers (user, 22/12: Headhunters, 10 points to
+/// win, tournament rules; the game's side sets the goal and the rules).
+pub const QUICK_PLAY_MODE: i32 = crate::constants::HEAD_HUNTERS_MODE;
 
 pub fn is_valid_local_players(local_players: usize) -> bool {
     (1..=MAX_LOCAL_PLAYERS).contains(&local_players)

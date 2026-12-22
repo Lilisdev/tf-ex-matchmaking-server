@@ -97,7 +97,7 @@ its environment only:
 | ------------------ | ------------------------------------------------------------------------ |
 | `QP_ROOM_ID`       | The room to join.                                                        |
 | `QP_BOT_RATING`    | The ladder rating asked for (667, 833 or 1000): the bot strength to run. |
-| `QP_MODE`          | The mode the match plays: 3 Last Man Standing, 4 Headhunters.           |
+| `QP_MODE`          | The mode the match plays: always 4, Headhunters (10 points to win).    |
 | `QP_LOCAL_PLAYERS` | The searcher's local players (the bot is the archer after them).         |
 | `QP_IS_WIDE`       | `true` for a WiderSet lobby, else `false`.                               |
 | `QP_MAP_ID`        | The TF.EX Versus map id the match plays (one of `QP_ONLINE_BOT_MAPS`, the lobby's `MapId`). |
