@@ -20,7 +20,8 @@ impl std::fmt::Debug for Reservation {
 }
 fn filename(kind: &str) -> Result<&'static str, String> {
     match kind {
-        "lili.hammer" => Ok("hammer"), "lili.berserker" => Ok("berserker"),
+        // The ids are kept from before the bots were renamed (22/12); the file's name is the name shown.
+        "lili.hammer" => Ok("sledge"), "lili.berserker" => Ok("berserk"), "lili.ricochet" => Ok("swirl"),
         "lili.warden" => Ok("warden"), "lili.oracle" => Ok("oracle"),
         _ => Err("Not installed on this server".into()),
     }
@@ -28,7 +29,7 @@ fn filename(kind: &str) -> Result<&'static str, String> {
 pub(super) fn catalogue() -> Vec<String> {
     let Some(root) = std::env::var_os("VS_BOT_ROOT").map(PathBuf::from) else { return vec![] };
     if !root.is_absolute() || !root.join("game/Content").is_dir() || !root.join("target/release/tfbot-net").is_file() { return vec![]; }
-    ["lili.hammer", "lili.berserker", "lili.oracle", "lili.warden"].into_iter()
+    ["lili.hammer", "lili.berserker", "lili.ricochet", "lili.oracle", "lili.warden"].into_iter()
         .filter(|id| root.join("bots").join(format!("{}.tfbot", filename(id).unwrap())).is_file())
         .map(str::to_owned).collect()
 }
@@ -122,6 +123,13 @@ impl AppState {
 mod tests {
     use super::*;
     use crate::state::test_support::*;
+    #[test]
+    fn a_server_bot_is_named_as_published() {
+        let shown = |id: &str| filename(id).unwrap().to_ascii_uppercase();
+        assert_eq!(["lili.hammer", "lili.berserker", "lili.ricochet", "lili.oracle", "lili.warden"].map(shown),
+            ["SLEDGE", "BERSERK", "SWIRL", "ORACLE", "WARDEN"]);
+        assert!(filename("lili.magpie").is_err());
+    }
     #[tokio::test]
     async fn invalid_settings_expiry_and_host_departure_do_not_admit_a_peer() {
         let host = test_addr(1);

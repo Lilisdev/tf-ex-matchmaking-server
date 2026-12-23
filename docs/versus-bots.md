@@ -8,7 +8,7 @@ Set `VS_BOT_ROOT` to an absolute, operator-controlled directory outside the web 
 
 - `target/release/tfbot-net`: a trusted executable supporting the `VS_BOT_TICKET` join and `--game-dir`. **Do not use a legacy peer**: normal player joins cannot claim this seat.
 - `game/Content`: the server's private, licensed game data, never included in the repository or the client download. The launcher clears the environment, so a peer cannot rely on its usual home-relative game path.
-- `bots/`: install any of `warden.tfbot`, `oracle.tfbot`, `hammer.tfbot`, `berserker.tfbot`. Only these fixed names are resolved. Install the matching files, not user uploads.
+- `bots/`: install any of `warden.tfbot`, `oracle.tfbot`, `sledge.tfbot`, `berserk.tfbot`, `swirl.tfbot`. Only these fixed names are resolved. Install the matching files, not user uploads.
 
 The peer connects to loopback on the matchmaking `PORT` (default 3000). No TURN configuration is forwarded. Direct connectivity in this test does not prove connectivity across the Internet. Allow up to two concurrent peers per process. Configure a separate process group supervisor for shutdown. Do not log request bodies, child environments or join tickets.
 
