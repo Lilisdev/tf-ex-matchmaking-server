@@ -82,7 +82,8 @@ impl AppState {
                     if r.ticket == ticket && r.created.elapsed() < WAIT { continue; }
                     break;
                 }
-                if !l.versus_busy() || !l.has_member(&host.to_string()) { break; }
+                // Not the host's address: a player who lost the connection comes back with another one.
+                if !l.versus_busy() || !l.has_people() { break; }
                 let Some(addr) = l.addr_on_seat(seat) else { break };
                 if peer.get_or_insert(addr.clone()) != &addr { break; }
             }

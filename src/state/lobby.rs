@@ -145,6 +145,11 @@ pub struct Lobby {
     pub(super) versus_pending: Option<super::versus_bot::Reservation>,
     #[serde(default, skip_deserializing, skip_serializing_if = "Vec::is_empty")]
     server_bots: Vec<String>,
+    /// Hyperfold: the devices that lost the connection in this match, and the votes to remove them (target, voter).
+    #[serde(skip)]
+    away: Vec<super::away::Away>,
+    #[serde(skip)]
+    removal_votes: Vec<(String, String)>,
     #[serde(skip)]
     origin: Option<Location>,
     #[serde(skip)]
@@ -740,6 +745,92 @@ impl Lobby {
         };
     }
 
+    /// A player of the match being played lost the connection. False: nothing to keep (a spectator, a bot, no match).
+    pub fn mark_away(&mut self, addr: &str) -> bool {
+        if !self.in_game || !self.players.iter().any(|p| p.addr == addr && !p.server_bot) {
+            return false;
+        }
+        if !self.away.iter().any(|a| a.addr == addr) {
+            self.away.push(super::away::Away { addr: addr.to_string(), since: Instant::now() });
+        }
+        true
+    }
+
+    pub fn back(&mut self, addr: &str) {
+        self.away.retain(|a| a.addr != addr);
+        self.removal_votes.retain(|(target, _)| target != addr);
+    }
+
+    pub fn has_people(&self) -> bool {
+        self.players.iter().any(|p| !p.server_bot)
+    }
+
+    pub fn away_addrs(&self) -> Vec<String> {
+        self.away.iter().map(|a| a.addr.clone()).collect()
+    }
+
+    pub fn addr_of_person(&self, room_peer_id: &str) -> Option<String> {
+        self.players.iter().find(|p| p.room_peer_id == room_peer_id && !p.server_bot).map(|p| p.addr.clone())
+    }
+
+    /// The same device on another connection.
+    pub fn move_member(&mut self, old: &str, new: &str) {
+        for p in self.players.iter_mut().chain(self.match_players.iter_mut()).filter(|p| p.addr == old) {
+            p.addr = new.to_string();
+        }
+        for v in self.end_game_choice.iter_mut().flatten().filter(|v| v.addr == old) {
+            v.addr = new.to_string();
+        }
+        for a in self.away.iter_mut().filter(|a| a.addr == old) {
+            a.addr = new.to_string();
+        }
+        for (target, voter) in self.removal_votes.iter_mut() {
+            if target == old { *target = new.to_string(); }
+            if voter == old { *voter = new.to_string(); }
+        }
+    }
+
+    /// The devices of people who are here now.
+    fn present(&self) -> Vec<&str> {
+        let mut here: Vec<&str> = self.players.iter()
+            .filter(|p| !p.server_bot && !self.away.iter().any(|a| a.addr == p.addr)).map(|p| p.addr.as_str()).collect();
+        here.sort_unstable();
+        here.dedup();
+        here
+    }
+
+    /// True once more than half of the other people present want `target` out.
+    pub fn vote_out(&mut self, voter: &str, target: &str) -> Result<bool, String> {
+        if !self.in_game || voter == target || !self.present().contains(&voter) {
+            return Err("No vote here".into());
+        }
+        if self.players.iter().any(|p| p.addr == target && p.server_bot) {
+            return Err("Not a player".into());
+        }
+        // Its connection to the server may be fine and only the game's link lost: the devices measure that themselves.
+        if self.away.iter().any(|a| a.addr == target && a.since.elapsed() < super::away::VOTE_AFTER) {
+            return Err("Too early".into());
+        }
+        let vote = (target.to_string(), voter.to_string());
+        if !self.removal_votes.contains(&vote) {
+            self.removal_votes.push(vote);
+        }
+        let voters: Vec<&str> = self.present().into_iter().filter(|a| *a != target).collect();
+        let votes = self.removal_votes.iter().filter(|(t, v)| t == target && voters.contains(&v.as_str())).count();
+        Ok(votes * 2 > voters.len())
+    }
+
+    /// Lost players nobody waits for: the match is over, or nobody else has been there for a minute.
+    pub fn no_longer_awaited(&self) -> Vec<String> {
+        let alone = self.present().is_empty();
+        self.away.iter().filter(|a| !self.in_game || (alone && a.since.elapsed() >= super::away::ALONE_FOR)).map(|a| a.addr.clone()).collect()
+    }
+
+    #[cfg(test)]
+    pub fn age_away(&mut self, by: std::time::Duration) {
+        for a in self.away.iter_mut() { a.since -= by; }
+    }
+
     pub fn has_member(&self, addr: &str) -> bool {
         self.players.iter().any(|p| p.addr() == addr)
             || self.spectators.iter().any(|p| p.addr() == addr)
@@ -963,6 +1054,8 @@ impl Lobby {
         let seated_before = self.players.len();
         self.players.retain(|p| p.addr() != addr);
         self.spectators.retain(|p| p.addr() != addr);
+        self.away.retain(|a| a.addr != addr);
+        self.removal_votes.retain(|(target, voter)| *target != addr && *voter != addr);
         self.membership_changed_at = Some(Instant::now());
 
         if !self.players.iter().any(|p| p.is_host) {
@@ -1359,6 +1452,8 @@ impl LobbyBuilder {
             online_bot_seat: None,
             versus_pending: None,
             server_bots: super::versus_bot::catalogue(),
+            away: vec![],
+            removal_votes: vec![],
             origin: self.origin,
             membership_changed_at: None,
             all_ready_since: None,

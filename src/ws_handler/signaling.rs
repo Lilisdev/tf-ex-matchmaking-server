@@ -273,7 +273,11 @@ async fn handle_ws(
     }
 
     // Peer disconnected or otherwise ended communication.
-    signaling.clone().remove_signaling_peer(peer_uuid).await;
+    // Unless it already came back on a new connection: the old one, noticed late, must not send it away.
+    let current = signaling.lock().await.is_on(&peer_uuid, &sender);
+    if current {
+        signaling.clone().remove_signaling_peer(peer_uuid).await;
+    }
 
     state.clone().remove_all_empty_signaling_rooms().await;
 }

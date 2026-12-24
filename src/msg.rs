@@ -79,6 +79,11 @@ pub enum ServerMsg {
     KickedFromLobby {
         reason: String,
     },
+    /// Hyperfold: this seat was voted out of the match, everyone goes on without it.
+    SeatVotedOut {
+        seat: usize,
+        room_peer_id: String,
+    },
     Notice {
         text: String,
     },
@@ -111,6 +116,7 @@ impl ServerMsg {
             Self::SpectatorJoined { .. } => "SpectatorJoined",
             Self::SkinChunk { .. } => "SkinChunk",
             Self::KickedFromLobby { .. } => "KickedFromLobby",
+            Self::SeatVotedOut { .. } => "SeatVotedOut",
             Self::Notice { .. } => "Notice",
             Self::UpdateRequired { .. } => "UpdateRequired",
         }
@@ -225,6 +231,15 @@ pub enum ClientMsg {
     SetSeatClosed {
         seat: usize,
         closed: bool,
+    },
+    /// Hyperfold: this device, on a new connection, goes back to the match it was cut from.
+    ResumeLobby {
+        room_id: String,
+        room_peer_id: String,
+    },
+    /// Hyperfold: vote to remove a player who does not come back to the match.
+    VoteOut {
+        seat: usize,
     },
     /// Hyperfold: the host sends away the device sitting on a seat (not its own).
     KickSeat {

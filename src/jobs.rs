@@ -14,7 +14,7 @@ async fn purge(state: Arc<AppState>) {
     let mut interval = time::interval(Duration::from_secs(PURGE_JOB_INTERVAL));
     loop {
         interval.tick().await;
-        state.purge_lobby_async().await;
+        state.away_tick().await;
         state.purge_stale_match_reports().await;
     }
 }

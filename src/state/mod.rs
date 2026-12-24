@@ -1,3 +1,4 @@
+pub mod away;
 pub mod broadcast;
 pub mod client;
 pub mod codes;
@@ -771,6 +772,7 @@ impl AppState {
     }
 
     pub async fn leave_stale_lobbies(&self, addr: SocketAddr, keep_room_id: Option<&str>) {
+        self.release_away_of(addr).await;
         let room_ids = match self
             .remove_from_lobbies(addr, keep_room_id, Departure::Left)
             .await

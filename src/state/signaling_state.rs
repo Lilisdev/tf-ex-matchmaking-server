@@ -57,6 +57,11 @@ impl SignalingState {
         }
     }
 
+    /// Hyperfold: this peer is still the one on that connection (it may have come back on another).
+    pub fn is_on(&self, peer_id: &PeerId, sender: &tokio::sync::mpsc::UnboundedSender<Result<Message, axum::Error>>) -> bool {
+        self.clients.get(peer_id).is_some_and(|p| p.sender.same_channel(sender))
+    }
+
     /// Remove a peer from the state if it existed, returning the peer removed.
     #[must_use]
     pub fn remove_peer(&mut self, peer_id: &PeerId) -> Option<Peer> {
