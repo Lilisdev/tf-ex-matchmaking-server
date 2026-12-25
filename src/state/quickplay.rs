@@ -1177,7 +1177,7 @@ mod tests {
         assert_eq!(id(addrs[0]), None, "the older page plays on, unrated");
         assert_eq!(id(addrs[1]).as_deref(), Some(STEAM));
         assert_eq!(id(addrs[2]).as_deref(), Some("steam:fedcba9876543210:touch"), "another account");
-        let Ok(Message::Item(ServerMsg::Notice { text })) = told.try_recv() else { panic!("it is not told") };
+        let Ok(axum_typed_websockets::Message::Item(crate::msg::ServerMsg::Notice { text })) = told.try_recv() else { panic!("it is not told") };
         assert_eq!(text, "Not rated: reload the page");
     }
 
