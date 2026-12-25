@@ -836,8 +836,8 @@ pub async fn handle_socket(
                             Err(err) => warn!("{} seat close refused : {}", who, err),
                         }
                     }
-                    ClientMsg::AddServerBot { seat, bot } => {
-                        cloned_state_recv.add_server_bot(ip, seat, &bot).await;
+                    ClientMsg::AddServerBot { seat, bot, reaction_ms } => {
+                        cloned_state_recv.add_server_bot(ip, seat, &bot, reaction_ms).await;
                     }
                     ClientMsg::AddBot { seat, bot } => {
                         match cloned_state_recv.set_device_bot(ip, seat, true, bot).await {
