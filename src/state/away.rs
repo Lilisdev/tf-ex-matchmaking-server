@@ -100,14 +100,16 @@ impl AppState {
         self.purge_lobby_async().await;
     }
 
-    /// The player on `addr` starts something else: the seats it left behind go at once.
+    /// The player on `addr` starts something else: the seats it left behind go at once, and those who wait are told.
     pub async fn release_away_of(&self, addr: SocketAddr) {
         let Some(id) = self.clients.get_client(addr).await.and_then(|c| c.player_id) else { return };
-        let away: Vec<String> = self.lobbies.lock().await.iter().flat_map(|l| l.away_addrs()).collect();
-        for old in away.into_iter().filter(|a| *a != addr.to_string()) {
+        let away: Vec<(String, String)> = self.lobbies.lock().await.iter()
+            .flat_map(|l| l.away_addrs().into_iter().map(|a| (l.room_id(), a))).collect();
+        for (room, old) in away.into_iter().filter(|(_, a)| *a != addr.to_string()) {
             let Ok(at) = old.parse::<SocketAddr>() else { continue };
             if self.clients.get_client(at).await.and_then(|c| c.player_id).as_deref() == Some(id.as_str()) {
                 self.remove_away(&old).await;
+                let _ = self.send_lobby_update(room).await;
             }
         }
     }
@@ -208,6 +210,20 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_vote_sent_again_does_not_remove_a_player_who_just_came_back() {
+        let (state, a, room) = playing(2).await;
+        let id = peer(&state, a[1]).await;
+        state.keep_seat(a[1]).await;
+        older(&state, 20).await;
+        let new = connect(&state, 9, "steam:1").await;
+        state.resume_lobby(new, &room, &id).await.unwrap();
+        assert!(state.vote_out(a[0], 1).await.is_err(), "its link to the others is being made again");
+        assert_eq!(seated(&state).await, 2);
+        older(&state, 16).await;
+        assert!(state.vote_out(a[0], 1).await.unwrap().is_some(), "still silent 15 s later: it may be voted out");
+    }
+
+    #[tokio::test]
     async fn alone_with_nobody_waiting_the_seat_lasts_a_minute() {
         let (state, a, _) = playing(2).await;
         state.keep_seat(a[0]).await;
@@ -233,7 +249,11 @@ mod tests {
         let (state, a, _) = playing(2).await;
         state.keep_seat(a[1]).await;
         let new = connect(&state, 9, "steam:1").await;
+        let (sender, mut told) = tokio::sync::mpsc::channel(8);
+        state.connections.lock().await.insert(a[0], sender);
         state.release_away_of(new).await;
         assert_eq!(seated(&state).await, 1);
+        let Ok(axum_typed_websockets::Message::Item(ServerMsg::LobbyUpdate { lobby })) = told.try_recv() else { panic!("the one who waits is not told") };
+        assert_eq!(lobby.players().len(), 1);
     }
 }

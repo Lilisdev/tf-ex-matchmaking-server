@@ -150,6 +150,9 @@ pub struct Lobby {
     away: Vec<super::away::Away>,
     #[serde(skip)]
     removal_votes: Vec<(String, String)>,
+    /// Players who just came back: their link to the others may still be missing, nobody votes against them for a while.
+    #[serde(skip)]
+    returned: Vec<(String, Instant)>,
     #[serde(skip)]
     origin: Option<Location>,
     #[serde(skip)]
@@ -757,8 +760,13 @@ impl Lobby {
     }
 
     pub fn back(&mut self, addr: &str) {
+        let lost = self.away.len();
         self.away.retain(|a| a.addr != addr);
         self.removal_votes.retain(|(target, _)| target != addr);
+        self.returned.retain(|(back, at)| back != addr && at.elapsed() < super::away::VOTE_AFTER);
+        if self.away.len() < lost {
+            self.returned.push((addr.to_string(), Instant::now()));
+        }
     }
 
     pub fn has_people(&self) -> bool {
@@ -811,6 +819,9 @@ impl Lobby {
         if self.away.iter().any(|a| a.addr == target && a.since.elapsed() < super::away::VOTE_AFTER) {
             return Err("Too early".into());
         }
+        if self.returned.iter().any(|(back, at)| back == target && at.elapsed() < super::away::VOTE_AFTER) {
+            return Err("Just came back".into());
+        }
         let vote = (target.to_string(), voter.to_string());
         if !self.removal_votes.contains(&vote) {
             self.removal_votes.push(vote);
@@ -829,6 +840,7 @@ impl Lobby {
     #[cfg(test)]
     pub fn age_away(&mut self, by: std::time::Duration) {
         for a in self.away.iter_mut() { a.since -= by; }
+        for (_, at) in self.returned.iter_mut() { *at -= by; }
     }
 
     pub fn has_member(&self, addr: &str) -> bool {
@@ -1454,6 +1466,7 @@ impl LobbyBuilder {
             server_bots: super::versus_bot::catalogue(),
             away: vec![],
             removal_votes: vec![],
+            returned: vec![],
             origin: self.origin,
             membership_changed_at: None,
             all_ready_since: None,
