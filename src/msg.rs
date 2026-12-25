@@ -239,6 +239,13 @@ pub enum ClientMsg {
         /// It was in the lobby, not in its match.
         #[serde(default)]
         in_lobby: bool,
+        /// The key its page gave with SetResumeKey. Pages up to 0.30.0 have none.
+        #[serde(default)]
+        key: Option<String>,
+    },
+    /// Hyperfold: the key this page will show to take its seat back.
+    SetResumeKey {
+        key: String,
     },
     /// Hyperfold: vote to remove a player who does not come back to the match.
     VoteOut {

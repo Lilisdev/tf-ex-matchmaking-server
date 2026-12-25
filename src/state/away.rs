@@ -17,6 +17,8 @@ use super::{
 use crate::{extensions::clients::ClientsExts, msg::ServerMsg};
 
 pub const VOTE_AFTER: Duration = Duration::from_secs(15);
+/// A vote against a player who is still connected lasts this long unless its page sends it again (every 3 s).
+pub const VOTE_LASTS: Duration = Duration::from_secs(10);
 pub const ALONE_FOR: Duration = Duration::from_secs(60);
 pub const LOBBY_FOR: Duration = Duration::from_secs(60);
 
@@ -26,6 +28,15 @@ pub struct Away {
     pub since: Instant,
     /// Lost during the match, not in the lobby.
     pub in_match: bool,
+}
+
+/// One device's vote to remove another.
+#[derive(Debug, Clone)]
+pub struct RemovalVote {
+    pub target: String,
+    pub voter: String,
+    pub since: Instant,
+    pub renewed: Instant,
 }
 
 impl AppState {
@@ -48,9 +59,10 @@ impl AppState {
         true
     }
 
-    /// The same player, on a new connection, takes its seat back: same Steam account or player id, and the peer id only
-    /// the devices of that lobby know.
-    pub async fn resume_lobby(&self, addr: SocketAddr, room_id: &str, room_peer_id: &str, in_lobby: bool) -> Result<Lobby, String> {
+    /// The same player, on a new connection, takes its seat back: same Steam account or player id, the peer id, and the
+    /// key its page gave. The first two are no secret (a public lobby lists its peer ids, an account is only claimed); a page
+    /// that gave no key (up to 0.30.0) is let in with them alone.
+    pub async fn resume_lobby(&self, addr: SocketAddr, room_id: &str, room_peer_id: &str, in_lobby: bool, key: Option<&str>) -> Result<Lobby, String> {
         let mut lobbies = self.lobbies.lock().await;
         let mut clients = self.clients.lock().await;
         let lobby = lobbies.iter_mut().find(|l| l.room_id() == room_id && l.in_game() != in_lobby).ok_or("Over, or started")?;
@@ -61,6 +73,10 @@ impl AppState {
         if old != new && (id_of(&new).is_none() || id_of(&new) != id_of(&old)) {
             return Err("Another player's seat".into());
         }
+        let kept = clients.iter().find(|(k, _)| is(k, &old)).and_then(|(_, c)| c.resume_key.clone());
+        if old != new && kept.is_some() && kept.as_deref() != key {
+            return Err("Not the page that left".into());
+        }
         if old != new {
             let room = clients.iter_mut().find(|(k, _)| is(k, &old)).and_then(|(_, c)| c.room.take());
             let key = clients.keys().find(|k| is(k, &old)).cloned();
@@ -69,11 +85,22 @@ impl AppState {
             }
             let client = clients.iter_mut().find(|(k, _)| is(k, &new)).map(|(_, c)| c).ok_or("Client not found")?;
             client.room = room;
+            client.resume_key = kept;
             lobby.move_member(&old, &new);
         }
         lobby.back(&new);
         info!("{} is back in room {}", new, room_id);
         Ok(lobby.clone())
+    }
+
+    pub async fn set_resume_key(&self, addr: SocketAddr, key: String) -> Result<(), String> {
+        if !(16..=64).contains(&key.len()) || !key.bytes().all(|b| b.is_ascii_alphanumeric()) {
+            return Err("Bad key".into());
+        }
+        let mut clients = self.clients.lock().await;
+        let client = clients.iter_mut().find(|((v4, v6), _)| *v4 == addr || *v6 == Some(addr)).map(|(_, c)| c).ok_or("Client not found")?;
+        client.resume_key = Some(key);
+        Ok(())
     }
 
     /// A player present votes `seat` out of the match. Some: the vote is decided (the room, for the lobby update).
@@ -197,7 +224,7 @@ mod tests {
         state.away_tick().await;
         assert_eq!(seated(&state).await, 2, "somebody waits: no limit but the vote");
         let new = connect(&state, 9, "steam:1").await;
-        let lobby = state.resume_lobby(new, &room, &id, false).await.unwrap();
+        let lobby = state.resume_lobby(new, &room, &id, false, None).await.unwrap();
         let player = lobby.players().iter().find(|p| p.room_peer_id() == id).unwrap().clone();
         assert_eq!(player.addr(), new.to_string());
         assert!(lobby.away_addrs().is_empty());
@@ -211,10 +238,10 @@ mod tests {
         let id = peer(&state, a[1]).await;
         state.keep_seat(a[1]).await;
         let other = connect(&state, 9, "steam:7").await;
-        assert!(state.resume_lobby(other, &room, &id, false).await.is_err());
+        assert!(state.resume_lobby(other, &room, &id, false, None).await.is_err());
         let same = connect(&state, 8, "steam:1").await;
-        assert!(state.resume_lobby(same, &room, "not-its-peer", false).await.is_err());
-        assert!(state.resume_lobby(same, &room, &id, false).await.is_ok());
+        assert!(state.resume_lobby(same, &room, "not-its-peer", false, None).await.is_err());
+        assert!(state.resume_lobby(same, &room, &id, false, None).await.is_ok());
     }
 
     #[tokio::test]
@@ -228,6 +255,22 @@ mod tests {
         assert_eq!(seated(&state).await, 3);
         assert!(state.vote_out(a[1], 2).await.unwrap().is_some());
         assert_eq!(seated(&state).await, 2);
+    }
+
+    #[tokio::test]
+    async fn a_vote_sent_again_does_not_remove_a_player_who_just_came_back() {
+        let (state, a, room) = playing(2).await;
+        let id = peer(&state, a[1]).await;
+        state.keep_seat(a[1]).await;
+        older(&state, 20).await;
+        let new = connect(&state, 9, "steam:1").await;
+        state.resume_lobby(new, &room, &id, false, None).await.unwrap();
+        assert!(state.vote_out(a[0], 1).await.is_err(), "its link to the others is being made again");
+        assert_eq!(seated(&state).await, 2);
+        older(&state, 16).await;
+        assert_eq!(state.vote_out(a[0], 1).await.unwrap(), None, "connected again: the vote must insist");
+        votes_older(&state, 16, 3).await;
+        assert!(state.vote_out(a[0], 1).await.unwrap().is_some(), "still silent for the others: it may be voted out");
     }
 
     #[tokio::test]
@@ -256,8 +299,8 @@ mod tests {
         state.away_tick().await;
         assert_eq!(seated(&state).await, 2);
         let new = connect(&state, 9, "steam:1").await;
-        assert!(state.resume_lobby(new, &room, &id, false).await.is_err(), "there is no match to go back to");
-        let lobby = state.resume_lobby(new, &room, &id, true).await.unwrap();
+        assert!(state.resume_lobby(new, &room, &id, false, None).await.is_err(), "there is no match to go back to");
+        let lobby = state.resume_lobby(new, &room, &id, true, None).await.unwrap();
         assert!(lobby.away_addrs().is_empty());
         assert_eq!(lobby.players().iter().find(|p| p.room_peer_id() == id).unwrap().addr(), new.to_string());
     }
@@ -278,7 +321,7 @@ mod tests {
         let id = peer(&state, a[0]).await;
         assert!(state.keep_seat(a[0]).await);
         let new = connect(&state, 9, "steam:0").await;
-        let lobby = state.resume_lobby(new, &room, &id, true).await.unwrap();
+        let lobby = state.resume_lobby(new, &room, &id, true, None).await.unwrap();
         assert!(lobby.is_host_addr(&new.to_string()));
     }
 
@@ -320,5 +363,102 @@ mod tests {
         assert_eq!(seated(&state).await, 1);
         let Ok(axum_typed_websockets::Message::Item(ServerMsg::LobbyUpdate { lobby })) = told.try_recv() else { panic!("the one who waits is not told") };
         assert_eq!(lobby.players().len(), 1);
+    }
+
+    async fn votes_older(state: &AppState, since: u64, renewed: u64) {
+        state.lobbies.lock().await[0].age_votes(Duration::from_secs(since), Duration::from_secs(renewed));
+    }
+
+    #[tokio::test]
+    async fn a_connected_player_is_not_voted_out_at_once() {
+        let (state, a, _) = playing(2).await;
+        assert_eq!(state.vote_out(a[0], 1).await.unwrap(), None);
+        votes_older(&state, 10, 3).await;
+        assert_eq!(state.vote_out(a[0], 1).await.unwrap(), None);
+        assert_eq!(seated(&state).await, 2);
+    }
+
+    #[tokio::test]
+    async fn only_the_link_of_the_game_is_lost_the_vote_that_insists_decides() {
+        let (state, a, _) = playing(3).await;
+        assert_eq!(state.vote_out(a[0], 2).await.unwrap(), None);
+        votes_older(&state, 16, 3).await;
+        assert_eq!(state.vote_out(a[0], 2).await.unwrap(), None, "one of two");
+        assert!(state.vote_out(a[1], 2).await.unwrap().is_some(), "the wait counts from the first vote");
+        assert_eq!(seated(&state).await, 2);
+    }
+
+    #[tokio::test]
+    async fn a_vote_not_sent_again_is_forgotten() {
+        let (state, a, _) = playing(2).await;
+        state.vote_out(a[0], 1).await.unwrap();
+        votes_older(&state, 60, 60).await;
+        assert_eq!(state.vote_out(a[0], 1).await.unwrap(), None, "the link had come back: the wait starts again");
+        assert_eq!(seated(&state).await, 2);
+    }
+
+    #[tokio::test]
+    async fn an_old_vote_does_not_count_against_a_later_absence() {
+        let (state, a, _) = playing(3).await;
+        state.vote_out(a[0], 2).await.unwrap();
+        votes_older(&state, 60, 60).await;
+        state.keep_seat(a[2]).await;
+        older(&state, 16).await;
+        assert_eq!(state.vote_out(a[1], 2).await.unwrap(), None, "one of two");
+        assert!(state.vote_out(a[0], 2).await.unwrap().is_some());
+    }
+
+    const KEY: &str = "0123456789abcdef0123456789abcdef";
+
+    #[tokio::test]
+    async fn the_page_that_gave_a_key_must_show_it() {
+        let (state, a, room) = playing(2).await;
+        let id = peer(&state, a[1]).await;
+        state.set_resume_key(a[1], KEY.into()).await.unwrap();
+        // Still connected, or cut: somebody who claims its account and read its peer id in the list gets nothing.
+        let thief = connect(&state, 9, "steam:1").await;
+        for away in [false, true] {
+            if away { state.keep_seat(a[1]).await; }
+            assert!(state.resume_lobby(thief, &room, &id, false, None).await.is_err());
+            assert!(state.resume_lobby(thief, &room, &id, false, Some("f".repeat(32).as_str())).await.is_err());
+            assert_eq!(state.lobbies.lock().await[0].addr_of_person(&id), Some(a[1].to_string()));
+        }
+        let new = connect(&state, 8, "steam:1").await;
+        assert!(state.resume_lobby(new, &room, &id, false, Some(KEY)).await.is_ok());
+        // Cut a second time, before its page says its key again.
+        state.keep_seat(new).await;
+        assert!(state.resume_lobby(thief, &room, &id, false, None).await.is_err());
+        let again = connect(&state, 7, "steam:1").await;
+        assert!(state.resume_lobby(again, &room, &id, false, Some(KEY)).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_page_without_a_key_comes_back_as_before() {
+        let (state, a, room) = playing(2).await;
+        let id = peer(&state, a[1]).await;
+        state.keep_seat(a[1]).await;
+        let new = connect(&state, 9, "steam:1").await;
+        assert!(state.resume_lobby(new, &room, &id, false, None).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_key_that_can_be_guessed_is_refused() {
+        let (state, a, _) = playing(2).await;
+        assert!(state.set_resume_key(a[1], "".into()).await.is_err());
+        assert!(state.set_resume_key(a[1], "x".repeat(65)).await.is_err());
+    }
+
+    #[test]
+    fn an_older_page_may_leave_the_key_out() {
+        let m: crate::msg::ClientMsg = serde_json::from_str(r#"{"ResumeLobby":{"room_id":"r","room_peer_id":"p"}}"#).unwrap();
+        assert!(matches!(m, crate::msg::ClientMsg::ResumeLobby { key: None, in_lobby: false, .. }));
+    }
+
+    #[tokio::test]
+    async fn the_key_is_told_to_nobody() {
+        let (state, a, _) = playing(2).await;
+        state.set_resume_key(a[1], KEY.into()).await.unwrap();
+        let listed = serde_json::to_string(&state.get_lobbies(a[0]).await).unwrap();
+        assert!(listed.contains("RoomPeerId") && !listed.contains(KEY));
     }
 }
