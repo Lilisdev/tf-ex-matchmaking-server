@@ -1,6 +1,6 @@
 //! Opt-in unranked duels. No client-supplied path, command, address or download.
 use super::{lobby::{Lobby, LobbyKind}, AppState};
-use std::{ffi::OsString, net::SocketAddr, path::PathBuf, process::Stdio, sync::Arc, time::{Duration, Instant}};
+use std::{ffi::OsString, net::SocketAddr, path::{Path, PathBuf}, process::Stdio, sync::Arc, time::{Duration, Instant}};
 use tokio::{process::Command, sync::Semaphore};
 use tracing::{info, warn};
 use uuid::Uuid;
@@ -72,9 +72,24 @@ const DRAWN_VARIANTS: [&str; 5] = ["SECRET ARROWS", "SHOW DODGE COOLDOWN", "SHOW
 /// The 1v1 tournament rules: the bot's engine plays the two together only.
 const TOURNAMENT_VARIANTS: [&str; 2] = ["NO AUTOBALANCE", "SYMMETRICAL TREASURE"];
 
-/// The leader's own tower (Hyperfold.Inner TowerShare). Its level goes from page to page: the server's bot has not got it,
-/// and would play another tower than the players (map_id is -1, "random").
+/// The leader's own tower (Hyperfold.Inner TowerShare). Its level goes from page to page, and to a bot that knows how to ask
+/// for it; an older one would play another tower than the players (map_id is -1, "random").
 const OWN_TOWER_MOD_NAME: &str = "Hyperfold.Tower";
+/// What such a bot answers to `--features` (tfbot-net, tower_share.rs). An older one answers nothing there.
+const OWN_TOWER_FEATURE: &str = "own-tower";
+const FEATURES_WAIT: Duration = Duration::from_secs(3);
+
+fn on_own_tower(lobby: &Lobby) -> bool {
+    lobby.mods().iter().any(|m| m.name() == OWN_TOWER_MOD_NAME)
+}
+
+async fn plays_own_towers(program: &Path) -> bool {
+    let asked = Command::new(program).arg("--features").env_clear().stdin(Stdio::null()).stderr(Stdio::null()).kill_on_drop(true).output();
+    match tokio::time::timeout(FEATURES_WAIT, asked).await {
+        Ok(Ok(out)) => out.status.success() && String::from_utf8_lossy(&out.stdout).split_whitespace().any(|f| f == OWN_TOWER_FEATURE),
+        _ => false,
+    }
+}
 
 /// The first of these variants the bot cannot play.
 fn unplayable_variant(variants: &[String]) -> Option<&str> {
@@ -109,7 +124,8 @@ pub(super) fn catalogue() -> Vec<String> {
         .filter(|id| root.join("bots").join(format!("{}.tfbot", filename(id).unwrap())).is_file())
         .map(str::to_owned).collect()
 }
-fn reserve(lobby: &mut Lobby, host: SocketAddr, seat: usize, kind: &str) -> Result<Uuid, String> {
+/// `own_towers`: the server's bot plays the leader's own tower.
+fn reserve(lobby: &mut Lobby, host: SocketAddr, seat: usize, kind: &str, own_towers: bool) -> Result<Uuid, String> {
     filename(kind)?;
     if !lobby.is_host_addr(&host.to_string()) || !matches!(lobby.kind(), LobbyKind::Standard | LobbyKind::Private)
         || lobby.in_game() || lobby.is_series_lobby() || lobby.versus_busy() || lobby.players().len() != 1
@@ -123,7 +139,7 @@ fn reserve(lobby: &mut Lobby, host: SocketAddr, seat: usize, kind: &str) -> Resu
     if !matches!(game.mode, LAST_MAN_STANDING_MODE | HEAD_HUNTERS_MODE) || game.map_id < -1 || lobby.mods().iter().any(|m| m.name() == super::WIDER_SET_MOD_NAME && m.data().get("IsWide").is_some_and(|v| v.eq_ignore_ascii_case("true"))) {
         return Err("Server bots play Last Man Standing or Headhunters".into());
     }
-    if lobby.mods().iter().any(|m| m.name() == OWN_TOWER_MOD_NAME) {
+    if on_own_tower(lobby) && !own_towers {
         return Err("Server bots play the game's own towers".into());
     }
     let ticket = Uuid::new_v4();
@@ -139,12 +155,16 @@ impl AppState {
         let bot = root.join("bots").join(format!("{}.tfbot", filename(kind)?));
         if !root.is_absolute() || !root.join("game/Content").is_dir() || !bot.is_file() { return Err("Bot unavailable".into()); }
         let place = bots.places.clone().try_acquire_owned().map_err(|_| NO_PLACE)?;
+        let program = root.join("target/release/tfbot-net");
+        // Asked without holding the lobbies. A lobby that takes an own tower meanwhile is refused, as with an older bot.
+        let asks = self.lobbies.lock().await.iter().any(|l| l.is_host_addr(&host.to_string()) && on_own_tower(l));
+        let own_towers = asks && plays_own_towers(&program).await;
         let mut lobbies = self.lobbies.lock().await;
         let lobby = lobbies.iter_mut().find(|l| l.is_host_addr(&host.to_string())).ok_or("Only the host can add bots")?;
-        let ticket = reserve(lobby, host, seat, kind)?;
+        let ticket = reserve(lobby, host, seat, kind, own_towers)?;
         let room = lobby.room_id();
         let port = std::env::var("PORT").ok().and_then(|s| s.parse::<u16>().ok()).unwrap_or(3000);
-        let launch = Command::new(root.join("target/release/tfbot-net"))
+        let launch = Command::new(program)
             .current_dir(&root).env_clear().env("VS_BOT_TICKET", ticket.to_string())
             .args(["--join-room", &room, "--server", &format!("ws://127.0.0.1:{port}"), "--bot"]).arg(bot)
             .arg("--game-dir").arg(root.join("game"))
@@ -220,8 +240,8 @@ impl AppState {
             return Err("Invalid or expired reservation".into());
         }
         let r = l.versus_pending.take().unwrap();
-        // Resolve Random once, before the bot reads the start settings. Never override an explicit tower.
-        if l.game_data().map_id == -1 {
+        // Resolve Random once, before the bot reads the start settings. Never override an explicit tower, nor the leader's own.
+        if l.game_data().map_id == -1 && !on_own_tower(l) {
             use rand::seq::SliceRandom;
             let mut game = l.game_data();
             game.map_id = *[0, 3, 10].choose(&mut rand::thread_rng()).unwrap();
@@ -266,20 +286,20 @@ mod tests {
             game.map_id = 10;
             game.mode = 5;
             l.update_settings(4, game.clone(), vec![]);
-            assert!(reserve(l, host, 1, "lili.warden").is_err());
+            assert!(reserve(l, host, 1, "lili.warden", false).is_err());
             game.mode = 3;
             let own: crate::state::lobby::Mod = serde_json::from_value(serde_json::json!({"Name": "Hyperfold.Tower", "Data": {"Hash": "0", "Title": "MINE"}})).unwrap();
             l.update_settings(4, game.clone(), vec![own]);
-            assert!(reserve(l, host, 1, "lili.warden").unwrap_err().contains("own towers"), "the leader's own tower");
+            assert!(reserve(l, host, 1, "lili.warden", false).unwrap_err().contains("own towers"), "a bot that cannot ask for it");
             game.variants = vec!["BIG HEADS".into(), "MAX ARROWS".into()];
             l.update_settings(4, game.clone(), vec![]);
-            assert!(reserve(l, host, 1, "lili.warden").unwrap_err().contains("MAX ARROWS"));
+            assert!(reserve(l, host, 1, "lili.warden", false).unwrap_err().contains("MAX ARROWS"));
             game.variants.clear();
             l.update_settings(4, game, vec![]);
             l.set_seat_closed(1, true).unwrap();
-            assert!(reserve(l, host, 1, "lili.warden").is_err());
+            assert!(reserve(l, host, 1, "lili.warden", false).is_err());
             l.set_seat_closed(1, false).unwrap();
-            let ticket = reserve(l, host, 1, "lili.warden").unwrap();
+            let ticket = reserve(l, host, 1, "lili.warden", false).unwrap();
             assert!(l.set_seat_closed(1, true).is_err());
             l.versus_pending.as_mut().unwrap().created -= WAIT;
             ticket.to_string()
@@ -437,7 +457,7 @@ mod tests {
             let mut game = l.game_data();
             (game.mode, game.map_id, game.variants) = (HEAD_HUNTERS_MODE, 3, vec!["BIG HEADS".into()]);
             l.update_settings(4, game, vec![]);
-            reserve(l, host, 1, "lili.oracle").unwrap().to_string()
+            reserve(l, host, 1, "lili.oracle", false).unwrap().to_string()
         };
         let (l, _) = state.join_versus_bot(&room, bot, &ticket).await.unwrap();
         assert_eq!((l.game_data().mode, l.game_data().map_id, l.players().len()), (HEAD_HUNTERS_MODE, 3, 2));
@@ -448,7 +468,46 @@ mod tests {
         let room = other.add_lobby(&mut lobby, host, 1).await.unwrap().room_id();
         other.lobbies.lock().await[0].update_settings(4, l.game_data(), vec![]);
         other.join_lobby(room, guest, "GUEST".into(), true, 1).await.unwrap();
-        assert!(reserve(&mut other.lobbies.lock().await[0], host, 2, "lili.oracle").is_err());
+        assert!(reserve(&mut other.lobbies.lock().await[0], host, 2, "lili.oracle", false).is_err());
+    }
+
+    #[tokio::test]
+    async fn a_bot_that_can_ask_for_the_leaders_tower_joins_and_the_tower_stays() {
+        let (host, bot) = (test_addr(1), "127.0.0.1:38008".parse().unwrap());
+        // What the program does when asked for its features: an older one prints its usage, another one never answers.
+        for (answer, plays) in [("echo own-tower; exit 0", true), ("echo usage >&2; exit 2", false), ("echo own-towers; exit 0", false), ("exec sleep 60", false)] {
+            let root = fake_root();
+            let bin = root.join("target/release/tfbot-net");
+            let script = std::fs::read_to_string(&bin).unwrap().replace("#!/bin/sh\n", &format!("#!/bin/sh\n[ \"$1\" = --features ] && {{ {answer}; }}\n"));
+            std::fs::write(&bin, script).unwrap();
+            let mut state = state_with_clients(&[host, bot]).await;
+            state.versus_bots = Some(Arc::new(VersusBots::new(root.clone(), 1, Duration::from_secs(60))));
+            let room = state.add_lobby(&mut lobby_payload(LobbyKind::Standard, "own"), host, 1).await.unwrap().room_id();
+            {
+                let l = &mut state.lobbies.lock().await[0];
+                let mut game = l.game_data();
+                (game.mode, game.map_id) = (LAST_MAN_STANDING_MODE, -1);
+                let own: crate::state::lobby::Mod = serde_json::from_value(serde_json::json!({"Name": "Hyperfold.Tower", "Data": {"Hash": "0", "Title": "MINE"}})).unwrap();
+                l.update_settings(4, game, vec![own]);
+            }
+            let mut asked = Err(String::new());
+            // A program just written may be "busy" while another test forks.
+            for _ in 0..if plays { 20 } else { 1 } {
+                asked = state.request_versus_bot(host, 1, "lili.warden").await;
+                if asked.is_ok() { break; }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            assert_eq!(asked.is_ok(), plays, "{answer}: {asked:?}");
+            if plays {
+                let ticket = state.lobbies.lock().await[0].versus_pending.as_ref().unwrap().ticket.to_string();
+                let (l, _) = state.join_versus_bot(&room, bot, &ticket).await.unwrap();
+                assert_eq!((l.game_data().map_id, l.mods().len()), (-1, 1), "the leader's tower, not one drawn by the server");
+            } else {
+                assert!(asked.unwrap_err().contains("own towers"));
+                assert!(!state.lobbies.lock().await[0].versus_busy());
+            }
+            let _ = std::fs::remove_dir_all(root);
+        }
     }
 
     #[tokio::test]
@@ -463,12 +522,12 @@ mod tests {
         let ticket = {
             let mut rooms = state.lobbies.lock().await;
             let l = &mut rooms[0];
-            assert!(reserve(l, other, 2, "lili.hammer").is_err());
-            assert!(reserve(l, host, 2, "../hammer").is_err());
-            assert!(reserve(l, host, 0, "lili.hammer").is_err());
-            let t = reserve(l, host, 2, "lili.hammer").unwrap().to_string();
+            assert!(reserve(l, other, 2, "lili.hammer", false).is_err());
+            assert!(reserve(l, host, 2, "../hammer", false).is_err());
+            assert!(reserve(l, host, 0, "lili.hammer", false).is_err());
+            let t = reserve(l, host, 2, "lili.hammer", false).unwrap().to_string();
             assert!(!serde_json::to_string(l).unwrap().contains(&t));
-            assert!(reserve(l, host, 1, "lili.hammer").is_err());
+            assert!(reserve(l, host, 1, "lili.hammer", false).is_err());
             t
         };
         assert!(state.join_lobby(room.clone(), other, "HAMMER".into(), true, 1).await.is_err());
