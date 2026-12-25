@@ -33,6 +33,7 @@ use tracing::{info, warn};
 
 use crate::{
     constants::{LEADERBOARD_COOLDOWN_SECS, PROFILE_COOLDOWN_MS, SERVER_UPDATED_MESSAGE},
+    identity_keys::{page_steam_account, unrated_seat_id, Claim, IdentityKeys, RemovalRefused, Secret, Unrated},
     msg::{LeaderboardView, PlayerProfile, ServerMsg},
     state::host_controls::LEADER_LEFT_REASON,
     ranking::{NoRanking, Ranking},
@@ -71,6 +72,7 @@ pub struct AppState {
     draining: Arc<AtomicBool>,
     min_client_version: Option<ExVersion>,
     ranking: Arc<dyn Ranking>,
+    identity_keys: Arc<IdentityKeys>,
     online_bot: Option<Arc<online_bot::OnlineBotConfig>>,
     versus_bots: Option<Arc<versus_bot::VersusBots>>,
 }
@@ -92,6 +94,7 @@ impl AppState {
             draining: Arc::new(AtomicBool::new(false)),
             min_client_version: None,
             ranking: Arc::new(NoRanking),
+            identity_keys: Arc::new(IdentityKeys::in_memory()),
             online_bot: None,
             versus_bots: None,
         }
@@ -129,6 +132,15 @@ impl AppState {
 
     pub fn ranking(&self) -> Arc<dyn Ranking> {
         self.ranking.clone()
+    }
+
+    pub fn with_identity_keys(mut self, identity_keys: IdentityKeys) -> Self {
+        self.identity_keys = Arc::new(identity_keys);
+        self
+    }
+
+    pub fn identity_keys(&self) -> &IdentityKeys {
+        &self.identity_keys
     }
 
     pub fn with_min_client_version(mut self, version: ExVersion) -> Self {
@@ -270,31 +282,113 @@ impl AppState {
         }
     }
 
+    /// `identify_client_with_key` for a client that gives no key.
     pub async fn identify_client(
         &self,
         addr: SocketAddr,
         player_id: String,
         name: String,
-    ) -> Result<(), String> {
+    ) -> Result<Option<Unrated>, String> {
+        self.identify_client_with_key(addr, player_id, name, None).await
+    }
+
+    /// Some: the client plays, but not as `player_id`, whose rating it cannot touch.
+    pub async fn identify_client_with_key(
+        &self,
+        addr: SocketAddr,
+        player_id: String,
+        name: String,
+        key: Option<&Secret>,
+    ) -> Result<Option<Unrated>, String> {
         if !crate::identity::is_valid_player_id(&player_id) {
             return Err(format!("Invalid player id '{}'", player_id));
         }
 
-        {
+        let (refused, without_key) = {
             let mut clients = self.clients.lock().await;
+
+            if !clients.keys().any(|(ipv4, ipv6)| *ipv4 == addr || *ipv6 == Some(addr)) {
+                return Err("Client not found".to_string());
+            }
+
+            let claim = self.identity_keys.claim(&player_id, key);
+            // The account has just got its first key: those who had claimed it without one are refused from now on.
+            let mut without_key = vec![];
+            if claim == Claim::Linked {
+                for ((ipv4, _), client) in clients.iter_mut() {
+                    let Some(id) = client.player_id.clone() else { continue };
+                    if page_steam_account(&id) != page_steam_account(&player_id) {
+                        continue;
+                    }
+                    if let Claim::Unrated { seat_id, .. } = self.identity_keys.claim(&id, None) {
+                        client.player_id = None;
+                        client.unrated_seat_id = Some(seat_id);
+                        if *ipv4 != addr {
+                            without_key.push(ipv4.to_string());
+                        }
+                    }
+                }
+            }
 
             let client = clients
                 .iter_mut()
-                .find(|((ipv4, ipv6), _)| *ipv4 == addr || ipv6.is_some() && ipv6.unwrap() == addr)
+                .find(|((ipv4, ipv6), _)| *ipv4 == addr || *ipv6 == Some(addr))
                 .map(|(_, client)| client)
                 .ok_or("Client not found".to_string())?;
 
-            client.player_id = Some(player_id.clone());
             client.name = name.clone();
+            client.key_digest = key.and_then(Secret::key_digest);
+            let refused = match claim {
+                Claim::Unrated { why, seat_id } => {
+                    client.player_id = None;
+                    client.unrated_seat_id = Some(seat_id);
+                    Some(why)
+                }
+                Claim::Rated | Claim::Linked => {
+                    client.player_id = Some(player_id.clone());
+                    client.unrated_seat_id = None;
+                    None
+                }
+            };
+            (refused, without_key)
+        };
+
+        if !without_key.is_empty() {
+            let text = Unrated::NoKey.notice().to_string();
+            self.send_msg_to_addrs(&without_key, ServerMsg::Notice { text }).await;
         }
 
-        self.ranking.on_identified(self, &player_id, &name).await?;
+        if refused.is_none() {
+            self.ranking.on_identified(self, &player_id, &name).await?;
+        }
 
+        Ok(refused)
+    }
+
+    /// Hyperfold: `key`, a linked device, removes the device `id` of its account. The removed one stops playing for
+    /// the account at once, a match under way included, and its connections are closed; coming back, it is refused
+    /// like any other key, but finds its seat again (same `unrated_seat_id`).
+    pub async fn remove_device(&self, account: &str, key: &Secret, id: &str) -> Result<(), RemovalRefused> {
+        let cut: Vec<SocketAddr> = {
+            // Held from the removal to the last session changed: nobody identifies with the key in between.
+            let mut clients = self.clients.lock().await;
+            let digest = self.identity_keys.remove(account, key, id)?;
+
+            clients
+                .iter_mut()
+                .filter(|(_, client)| client.key_digest.as_deref() == Some(digest.as_str()))
+                .filter_map(|((ipv4, _), client)| {
+                    let player_id = client.player_id.take_if(|id| page_steam_account(id) == Some(account))?;
+                    client.unrated_seat_id = Some(unrated_seat_id(&digest, &player_id));
+                    Some(*ipv4)
+                })
+                .collect()
+        };
+
+        let text = "This device was removed from the account".to_string();
+        let addrs: Vec<String> = cut.iter().map(|addr| addr.to_string()).collect();
+        self.send_msg_to_addrs(&addrs, ServerMsg::Notice { text }).await;
+        self.close_connections(&cut).await;
         Ok(())
     }
 

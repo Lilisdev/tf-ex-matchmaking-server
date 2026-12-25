@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::identity_keys::Secret;
 use crate::state::lobby::{GameData, Lobby, Mod, Player};
 
 #[derive(Debug, Serialize, Clone)]
@@ -138,6 +139,9 @@ pub enum ClientMsg {
     Identify {
         player_id: String,
         name: String,
+        /// Hyperfold: the page's secret key (identity_keys.rs). Pages up to 0.31.0 and TF.EX have none.
+        #[serde(default)]
+        key: Option<Secret>,
     },
     GetLobbies {},
     GetLeaderboard {},

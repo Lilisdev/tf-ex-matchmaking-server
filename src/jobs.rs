@@ -16,6 +16,7 @@ async fn purge(state: Arc<AppState>) {
         interval.tick().await;
         state.away_tick().await;
         state.purge_stale_match_reports().await;
+        state.identity_keys().flush();
     }
 }
 

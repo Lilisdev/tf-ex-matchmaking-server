@@ -183,11 +183,38 @@ least one rated match are listed. The server ignores requests sent less than 2 s
 - A bot match takes the bot whose rating (1200 / 1500 / 1800) is nearest the searcher's
   rating.
 
+## Steam identities and their key
+
+A page's Steam identity is `steam:<16 hex digits>:<touch|controller|keyboard>`; the digits hash the account name, so
+whoever knows the name can compute it. `Identify` therefore takes an optional `key`, 32 to 64 lowercase hex digits drawn
+by the browser (`src/identity_keys.rs`).
+
+- The first key given for an account is linked to it, for its three inputs. The server keeps its SHA-256 only, in
+  `$RATINGS_DIR/identity-keys.json`.
+- Another key, or none (pages up to 0.31.0), once the account is linked: the client plays unrated and gets a `Notice`.
+  While no key is linked, a client without a key is rated as before.
+- `hf:`, `local:` and `steam:<SteamID64>` (desktop TF.EX) need no key.
+- Another device is linked with a code: `POST /identity/code` on a linked one (8 letters, once, 10 minutes, 5 wrong tries),
+  then `POST /identity/link` on the new one. `POST /identity/status` answers `free`, `linked`, `other` or `unavailable`.
+  Body: `{"account": "steam:<16 hex>", "key": "...", "code": "..."}`.
+- 8 devices for one account; one more replaces the one unused for the longest.
+- `POST /identity/devices`, for a linked device only: `{"devices": [{"id", "name", "linked", "used", "this"}]}`, the last
+  used first; Unix seconds, or null when not known (linked before this was kept). `name` in the body names the device
+  that asks: it is what that device says of itself, not a proof. `used` is its last `Identify`, on the disk within 10 s.
+- `POST /identity/remove` with `device` (an `id`), by a linked device: 204. Its key, so also the recovery key shown on it,
+  is refused from then on; its open session is told, no longer rated, and closed. 403 not a device of this account, 404 no such
+  device, 409 the last device, 429 more than 10 requests in 10 minutes from this device, 503 not written (nothing is removed).
+- Any linked device can remove the others: a stolen one must be removed before it does so.
+- Unreadable `identity-keys.json`: it is left as it is and no page Steam account is rated until it is repaired.
+- To free an account whose keys are all lost: check who asks, stop the server, remove the account's entry from
+  `identity-keys.json`, start the server. The next key given takes the account, with its rating.
+
 ## 6. Server configuration
 
 | env                 | default | meaning                                                         |
 | ------------------- | ------- | --------------------------------------------------------------- |
 | `RATINGS_DIR`       | `/data` | The ratings are saved to `$RATINGS_DIR/quickplay-ratings.json`. |
+| `IDENTITY_KEYS`     | on      | `off`: Steam identities are believed without a key, for a server where everyone has the same test account. |
 | `QP_BOT_AFTER_SECS` | -       | Removed (17/12): no bot joins a search by itself any more.      |
 | `QP_ONLINE_BOT_CMD` | unset   | Bot matches wait for an online bot this command launches (section 2). Unset: the lobby bot at once. |
 | `QP_ONLINE_BOT_WAIT_SECS` | `15` | Seconds a bot match waits for its online bot before the lobby bot plays. |

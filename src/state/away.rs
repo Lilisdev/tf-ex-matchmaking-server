@@ -43,7 +43,7 @@ impl AppState {
     /// The connection of `addr` is gone, without a goodbye. True: its seat is kept, and so is its client.
     pub async fn keep_seat(&self, addr: SocketAddr) -> bool {
         let member = addr.to_string();
-        let known = self.clients.get_client(addr).await.is_some_and(|c| c.player_id.is_some());
+        let known = self.clients.get_client(addr).await.is_some_and(|c| c.seat_id().is_some());
         let mut lobbies = self.lobbies.lock().await;
         let Some(lobby) = lobbies.iter_mut().find(|l| l.has_member(&member)) else { return false };
         if !known || lobby.kind() == LobbyKind::Ranked || !lobby.mark_away(&member) {
@@ -69,7 +69,7 @@ impl AppState {
         let old = lobby.addr_of_person(room_peer_id).ok_or("The seat is gone")?;
         let is = |key: &(SocketAddr, Option<SocketAddr>), a: &str| key.0.to_string() == a || key.1.is_some_and(|x| x.to_string() == a);
         let new = addr.to_string();
-        let id_of = |a: &str| clients.iter().find(|(k, _)| is(k, a)).and_then(|(_, c)| c.player_id.clone());
+        let id_of = |a: &str| clients.iter().find(|(k, _)| is(k, a)).and_then(|(_, c)| c.seat_id().map(str::to_string));
         if old != new && (id_of(&new).is_none() || id_of(&new) != id_of(&old)) {
             return Err("Another player's seat".into());
         }
@@ -140,11 +140,11 @@ impl AppState {
 
     /// The player on `addr` starts something else: the seats it left behind go at once.
     pub async fn release_away_of(&self, addr: SocketAddr) {
-        let Some(id) = self.clients.get_client(addr).await.and_then(|c| c.player_id) else { return };
+        let Some(id) = self.clients.get_client(addr).await.and_then(|c| c.seat_id().map(str::to_string)) else { return };
         let away: Vec<String> = self.lobbies.lock().await.iter().flat_map(|l| l.away_addrs()).collect();
         for old in away.into_iter().filter(|a| *a != addr.to_string()) {
             let Ok(at) = old.parse::<SocketAddr>() else { continue };
-            if self.clients.get_client(at).await.and_then(|c| c.player_id).as_deref() == Some(id.as_str()) {
+            if self.clients.get_client(at).await.is_some_and(|c| c.seat_id() == Some(id.as_str())) {
                 let room = self.lobbies.lock().await.iter().find(|l| l.has_member(&old)).map(|l| l.room_id());
                 self.remove_away(&old).await;
                 if let Some(room) = room {
@@ -446,6 +446,47 @@ mod tests {
         let (state, a, _) = playing(2).await;
         assert!(state.set_resume_key(a[1], "".into()).await.is_err());
         assert!(state.set_resume_key(a[1], "x".repeat(65)).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_player_refused_its_rating_keeps_its_seat_and_nobody_elses() {
+        const STEAM: &str = "steam:0123456789abcdef:touch";
+        let key = |n: u8| crate::identity_keys::Secret::new(format!("{n:02x}").repeat(32));
+        let (state, a, room) = playing(3).await;
+        // Seat 1 is the account's owner, seat 2 the same account with another key.
+        for (addr, k) in [(a[1], 1), (a[2], 2)] {
+            state.identify_client_with_key(addr, STEAM.into(), "LILI".into(), Some(&key(k))).await.unwrap();
+        }
+        let (owner, refused) = (peer(&state, a[1]).await, peer(&state, a[2]).await);
+        assert!(state.keep_seat(a[1]).await);
+        assert!(state.keep_seat(a[2]).await, "unrated, its seat is kept all the same");
+
+        let new = connect(&state, 9, "local:x").await;
+        state.identify_client_with_key(new, STEAM.into(), "LILI".into(), Some(&key(2))).await.unwrap();
+        assert!(state.resume_lobby(new, &room, &owner, false, None).await.is_err(), "the owner's seat");
+        assert!(state.resume_lobby(new, &room, &refused, false, None).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_removed_device_finds_its_seat_again_unrated() {
+        const STEAM: &str = "steam:0123456789abcdef:touch";
+        const ACCOUNT: &str = "steam:0123456789abcdef";
+        let key = |n: u8| crate::identity_keys::Secret::new(format!("{n:02x}").repeat(32));
+        let (state, a, room) = playing(2).await;
+        let keys = state.identity_keys();
+        keys.claim(STEAM, Some(&key(1)));
+        let code = crate::identity_keys::Secret::new(keys.new_code(ACCOUNT, &key(1)).unwrap());
+        assert!(keys.link(ACCOUNT, &key(2), &code, ""));
+        state.identify_client_with_key(a[1], STEAM.into(), "LILI".into(), Some(&key(2))).await.unwrap();
+        let seat = peer(&state, a[1]).await;
+
+        let id = keys.devices(ACCOUNT, &key(2), "").unwrap().into_iter().find(|d| d.this).unwrap().id;
+        state.remove_device(ACCOUNT, &key(1), &id).await.unwrap();
+        assert!(state.keep_seat(a[1]).await, "its connection is closed, not its match");
+        let new = connect(&state, 9, "local:x").await;
+        assert!(state.identify_client_with_key(new, STEAM.into(), "LILI".into(), Some(&key(2))).await.unwrap().is_some());
+        assert!(state.resume_lobby(new, &room, &seat, false, None).await.is_ok());
+        assert!(state.clients.get_client(new).await.unwrap().player_id.is_none());
     }
 
     #[test]

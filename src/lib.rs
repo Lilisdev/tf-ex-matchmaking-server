@@ -3,6 +3,7 @@ pub mod constants;
 pub mod extensions;
 pub mod glicko;
 pub mod identity;
+pub mod identity_keys;
 pub mod jobs;
 pub mod msg;
 pub mod quickplay_ranking;
@@ -39,7 +40,8 @@ use tracing_subscriber::FmtSubscriber;
 
 use crate::{
     constants::{
-        DEFAULT_RELAY_PORT, DEFAULT_RELAY_PORT_CHECK_HOST, DEFAULT_REPORTS_MAX_MB, MAX_REPORT_BYTES,
+        DEFAULT_RELAY_PORT, DEFAULT_RELAY_PORT_CHECK_HOST, DEFAULT_REPORTS_MAX_MB, MAX_IDENTITY_BYTES,
+        MAX_REPORT_BYTES,
     },
     ranking::Ranking,
     relay::Relay,
@@ -166,6 +168,7 @@ pub async fn run(ranking: Arc<dyn Ranking>) {
     let state = Arc::new(
         AppState::new()
             .with_ranking(ranking)
+            .with_identity_keys(identity_keys::IdentityKeys::from_env())
             .with_relay(relay)
             .with_reports(reports)
             .with_min_client_version(min_client_version)
@@ -198,6 +201,11 @@ pub async fn run(ranking: Arc<dyn Ranking>) {
             "/report",
             post(report_handler).layer(DefaultBodyLimit::max(MAX_REPORT_BYTES)),
         )
+        .route("/identity/status", post(identity_keys::status_handler).layer(DefaultBodyLimit::max(MAX_IDENTITY_BYTES)))
+        .route("/identity/code", post(identity_keys::code_handler).layer(DefaultBodyLimit::max(MAX_IDENTITY_BYTES)))
+        .route("/identity/link", post(identity_keys::link_handler).layer(DefaultBodyLimit::max(MAX_IDENTITY_BYTES)))
+        .route("/identity/devices", post(identity_keys::devices_handler).layer(DefaultBodyLimit::max(MAX_IDENTITY_BYTES)))
+        .route("/identity/remove", post(identity_keys::remove_handler).layer(DefaultBodyLimit::max(MAX_IDENTITY_BYTES)))
         .route_layer(middleware::from_fn(refuse_browsers))
         .layer(
             TraceLayer::new_for_http()
@@ -222,6 +230,7 @@ pub async fn run(ranking: Arc<dyn Ranking>) {
     });
 
     let drain_state = state.clone();
+    let stopping_state = state.clone();
 
     let mut jobs_task = tokio::spawn(async move {
         tracing::info!("Jobs started");
@@ -236,6 +245,7 @@ pub async fn run(ranking: Arc<dyn Ranking>) {
             jobs_task.abort();
         },
     }
+    stopping_state.identity_keys().flush();
 }
 
 async fn resolve_relay_public_port(relay: &Relay) -> std::io::Result<()> {

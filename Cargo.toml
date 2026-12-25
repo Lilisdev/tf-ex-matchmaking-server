@@ -28,6 +28,7 @@ matchbox_protocol = {version = "0.15.0" , features = ["json"] }
 metrics = { version = "0.24.1", default-features = false }
 metrics-exporter-prometheus = { version = "0.16.2", default-features = false }
 metrics-util = { version = "0.19", default-features = false }
+sha2 = "0.10"
 socket2 = { version = "0.6", features = ["all"] }
 tokio-stream = "0.1.14"
 uuid = { version = "1.3.3" , features = ["v4"] }
