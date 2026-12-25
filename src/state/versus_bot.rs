@@ -15,6 +15,18 @@ const DEFAULT_IDLE: Duration = Duration::from_secs(300);
 
 pub const NO_PLACE: &str = "All server bots are busy, try again later";
 
+/// The reaction times a bot may be given (tfbot-net, reaction.rs `CHOICES_MS`: the same list).
+const REACTIONS_MS: [i64; 3] = [0, 50, 100];
+
+/// tfbot-net's option for this choice. None at 0 ms, its default: a tfbot-net without the option still plays.
+fn reaction_args(reaction_ms: Option<i64>) -> Result<Vec<String>, String> {
+    match reaction_ms.unwrap_or(0) {
+        0 => Ok(vec![]),
+        ms if REACTIONS_MS.contains(&ms) => Ok(vec!["--reaction-ms".into(), ms.to_string()]),
+        _ => Err("Reaction time: 0, 50 or 100 ms".into()),
+    }
+}
+
 /// The bots this server runs in lobbies (`VS_BOT_ROOT`).
 #[derive(Debug)]
 pub struct VersusBots {
@@ -110,9 +122,10 @@ fn reserve(lobby: &mut Lobby, host: SocketAddr, seat: usize, kind: &str) -> Resu
     Ok(ticket)
 }
 impl AppState {
-    pub async fn request_versus_bot(&self, host: SocketAddr, seat: usize, kind: &str) -> Result<(), String> {
+    pub async fn request_versus_bot(&self, host: SocketAddr, seat: usize, kind: &str, reaction_ms: Option<i64>) -> Result<(), String> {
         if self.is_draining() { return Err("Server restarting".into()); }
         let bots = self.versus_bots.clone().ok_or("Server bots disabled")?;
+        let reaction = reaction_args(reaction_ms)?;
         let root = bots.root.clone();
         let bot = root.join("bots").join(format!("{}.tfbot", filename(kind)?));
         if !root.is_absolute() || !root.join("game/Content").is_dir() || !bot.is_file() { return Err("Bot unavailable".into()); }
@@ -127,6 +140,7 @@ impl AppState {
             .args(["--join-room", &room, "--server", &format!("ws://127.0.0.1:{port}"), "--bot"]).arg(bot)
             .arg("--game-dir").arg(root.join("game"))
             .args(["--site", "hyperfold", "--start", "lobby", "--archer", "1", "--duration-secs", "86400"])
+            .args(reaction)
             .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).kill_on_drop(true).spawn();
         let mut child = launch.map_err(|_| { lobby.versus_pending = None; "Could not start server bot" })?;
         let state = self.clone();
@@ -179,8 +193,8 @@ impl AppState {
     }
 
     /// The host's request; a refusal is shown to it in the lobby.
-    pub async fn add_server_bot(&self, host: SocketAddr, seat: usize, kind: &str) {
-        if let Err(err) = self.request_versus_bot(host, seat, kind).await {
+    pub async fn add_server_bot(&self, host: SocketAddr, seat: usize, kind: &str, reaction_ms: Option<i64>) {
+        if let Err(err) = self.request_versus_bot(host, seat, kind, reaction_ms).await {
             warn!("{host} server bot refused: {err}");
             self.send_msg_to_addrs(&[host.to_string()], ServerMsg::Notice { text: err }).await;
         }
@@ -271,14 +285,14 @@ mod tests {
         assert_eq!(idle_notice(DEFAULT_IDLE), "Server bot left, 5 min without a match");
     }
 
-    /// A server folder whose bot only writes its ticket down and waits.
+    /// A server folder whose bot only writes its arguments and its ticket down and waits.
     fn fake_root() -> PathBuf {
         use std::os::unix::fs::PermissionsExt;
         let root = std::env::temp_dir().join(format!("vs-bot-{}", Uuid::new_v4()));
         for dir in ["game/Content", "bots", "target/release"] { std::fs::create_dir_all(root.join(dir)).unwrap(); }
         std::fs::write(root.join("bots/warden.tfbot"), "").unwrap();
         let bin = root.join("target/release/tfbot-net");
-        std::fs::write(&bin, "#!/bin/sh\necho \"$VS_BOT_TICKET\" > ticket.tmp && mv ticket.tmp \"$2.ticket\"\nexec sleep 60\n").unwrap();
+        std::fs::write(&bin, "#!/bin/sh\necho \"$@\" > \"$2.args\"\necho \"$VS_BOT_TICKET\" > ticket.tmp && mv ticket.tmp \"$2.ticket\"\nexec sleep 60\n").unwrap();
         std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o700)).unwrap();
         root
     }
@@ -309,7 +323,7 @@ mod tests {
         let room = state.room_id_for(first).await.unwrap();
         // A program just written may be "busy" while another test forks.
         for _ in 0..20 {
-            if state.request_versus_bot(first, 1, "lili.warden").await.is_ok() { break; }
+            if state.request_versus_bot(first, 1, "lili.warden", None).await.is_ok() { break; }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         assert_eq!(places(), 0);
@@ -322,7 +336,7 @@ mod tests {
         state.lobbies.lock().await[0].set_in_game(true);
 
         // The only place is taken: the other host reads why.
-        state.add_server_bot(second, 1, "lili.warden").await;
+        state.add_server_bot(second, 1, "lili.warden", None).await;
         assert_eq!(texts(&mut inbox[1]), [NO_PLACE]);
 
         let seated = || async { state.lobbies.lock().await[0].players().len() };
@@ -337,6 +351,49 @@ mod tests {
         assert_eq!(texts(&mut inbox[0]), ["1 seated", "Server bot left, 2 s without a match"]);
         assert!(!state.lobbies.lock().await[0].versus_busy(), "the host may ask for a bot again");
         assert!(state.clients.lock().await[&(bot, None)].room.is_none());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// As the page sends it: without the field, with an offered time, with another one.
+    #[tokio::test]
+    async fn the_reaction_time_reaches_the_bot_and_only_offered_ones() {
+        let root = fake_root();
+        let asked = |json: &str| match serde_json::from_str(json).unwrap() {
+            crate::msg::ClientMsg::AddServerBot { seat, bot, reaction_ms } => (seat, bot, reaction_ms),
+            other => panic!("{other:?}"),
+        };
+        for (n, (field, expected)) in [("", Some("")), (r#","reaction_ms":null"#, Some("")), (r#","reaction_ms":0"#, Some("")), (r#","reaction_ms":50"#, Some(" --reaction-ms 50")), (r#","reaction_ms":100"#, Some(" --reaction-ms 100")),
+            (r#","reaction_ms":75"#, None), (r#","reaction_ms":-50"#, None), (r#","reaction_ms":500"#, None)].into_iter().enumerate() {
+            let (seat, bot, reaction_ms) = asked(&format!(r#"{{"AddServerBot":{{"seat":1,"bot":"lili.warden"{field}}}}}"#));
+            let host = test_addr(1);
+            let mut state = state_with_clients(&[host]).await;
+            state.versus_bots = Some(Arc::new(VersusBots::new(root.clone(), 1, Duration::from_secs(60))));
+            // A room of its own: the files of the case before would be read instead.
+            let room = state.add_lobby(&mut lobby_payload(LobbyKind::Standard, &format!("vs{n}")), host, 1).await.unwrap().room_id();
+            let (sender, mut inbox) = tokio::sync::mpsc::channel(64);
+            state.add_connexion(host, sender).await.unwrap();
+            let places = || state.versus_bots.as_ref().unwrap().places.available_permits();
+            let Some(expected) = expected else {
+                state.add_server_bot(host, seat, &bot, reaction_ms).await;
+                assert_eq!(texts(&mut inbox), ["Reaction time: 0, 50 or 100 ms"], "case {n}");
+                assert_eq!(places(), 1, "case {n}: no place taken");
+                assert!(!state.lobbies.lock().await[0].versus_busy(), "case {n}: no seat reserved");
+                continue;
+            };
+            // A program just written may be "busy" while another test forks.
+            for _ in 0..20 {
+                if state.request_versus_bot(host, seat, &bot, reaction_ms).await.is_ok() { break; }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            // The ticket is written after the arguments.
+            let ticket = root.join(format!("{room}.ticket"));
+            for _ in 0..100 {
+                if ticket.exists() { break; }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            let args = std::fs::read_to_string(root.join(format!("{room}.args"))).unwrap();
+            assert_eq!(args.trim_end().rsplit_once("86400").expect("the usual arguments").1, expected, "case {n}");
+        }
         let _ = std::fs::remove_dir_all(root);
     }
 

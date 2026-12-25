@@ -274,7 +274,13 @@ pub enum ClientMsg {
     },
     /// Hyperfold: the host adds a bot on a free seat. The bot is one more local player of the
     /// host's device (its inputs are sent like the host's own), named BOT.
-    AddServerBot { seat: usize, bot: String },
+    AddServerBot {
+        seat: usize,
+        bot: String,
+        /// Its reaction time (`versus_bot::REACTIONS_MS`); none from a page that does not offer it: 0.
+        #[serde(default)]
+        reaction_ms: Option<i64>,
+    },
     AddBot {
         seat: usize,
         #[serde(default)]
