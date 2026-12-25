@@ -229,7 +229,7 @@ mod tests {
         let closed = TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap().port();
         let mut t = quest_lobby(closed, Duration::from_secs(60)).await;
         assert!(said_by(&t.state.lobbies.lock().await[0]).is_empty());
-        t.state.add_server_bot(t.host, 1, KIND).await;
+        t.state.add_server_bot(t.host, 1, KIND, None).await;
         assert_eq!(notices(&mut t.inbox).len(), 1, "asked all the same: refused, and said");
         assert!(!t.state.lobbies.lock().await[0].versus_busy());
     }
@@ -238,7 +238,7 @@ mod tests {
     async fn the_coop_bot_sits_restarts_and_its_game_stops_when_removed() {
         let (port, mut asked) = service("{\"ok\":true}", None).await;
         let mut t = quest_lobby(port, Duration::from_secs(60)).await;
-        t.state.add_server_bot(t.host, 1, KIND).await;
+        t.state.add_server_bot(t.host, 1, KIND, None).await;
         let run: Value = serde_json::from_str(&asked.recv().await.unwrap()).unwrap();
         assert_eq!((run["op"].as_str(), run["room"].as_str()), (Some("run"), Some(t.room.as_str())));
         assert_eq!(notices(&mut t.inbox), [STARTING]);
@@ -276,7 +276,7 @@ mod tests {
     async fn the_coop_bots_game_stops_with_the_lobby() {
         let (port, mut asked) = service("{\"ok\":true}", None).await;
         let t = quest_lobby(port, Duration::from_secs(60)).await;
-        t.state.add_server_bot(t.host, 1, KIND).await;
+        t.state.add_server_bot(t.host, 1, KIND, None).await;
         asked.recv().await.unwrap();
         t.state.lobbies.lock().await.clear();
         until("the game is stopped", || asked.try_recv().is_ok_and(|e| e == "end")).await;
@@ -286,7 +286,7 @@ mod tests {
     async fn an_idle_coop_bot_gives_its_seat_back() {
         let (port, mut asked) = service("{\"ok\":true}", None).await;
         let mut t = quest_lobby(port, Duration::from_secs(1)).await;
-        t.state.add_server_bot(t.host, 1, KIND).await;
+        t.state.add_server_bot(t.host, 1, KIND, None).await;
         let run: Value = serde_json::from_str(&asked.recv().await.unwrap()).unwrap();
         t.state.join_versus_bot(&t.room, t.bot, run["ticket"].as_str().unwrap()).await.unwrap();
         until("the game is stopped", || asked.try_recv().is_ok_and(|e| e == "end")).await;
@@ -299,13 +299,13 @@ mod tests {
     async fn a_coop_bot_that_does_not_come_is_said_and_can_be_asked_again() {
         let (port, _asked) = service("{\"ok\":false,\"why\":\"busy\"}", None).await;
         let mut t = quest_lobby(port, Duration::from_secs(60)).await;
-        t.state.add_server_bot(t.host, 1, KIND).await;
+        t.state.add_server_bot(t.host, 1, KIND, None).await;
         assert_eq!(notices(&mut t.inbox), [BUSY]);
         assert!(!t.state.lobbies.lock().await[0].versus_busy());
 
         let (port, _asked) = service("{\"ok\":true}", Some(Duration::from_millis(200))).await;   // the game dies before it joins
         let mut t = quest_lobby(port, Duration::from_secs(60)).await;
-        t.state.add_server_bot(t.host, 1, KIND).await;
+        t.state.add_server_bot(t.host, 1, KIND, None).await;
         tokio::time::sleep(Duration::from_secs(1)).await;
         assert_eq!(notices(&mut t.inbox), [STARTING, NOT_COMING]);
         assert!(!t.state.lobbies.lock().await[0].versus_busy());

@@ -519,7 +519,7 @@ mod tests {
             let mut asked = Err(String::new());
             // A program just written may be "busy" while another test forks.
             for _ in 0..if plays { 20 } else { 1 } {
-                asked = state.request_versus_bot(host, 1, "lili.warden").await;
+                asked = state.request_versus_bot(host, 1, "lili.warden", None).await;
                 if asked.is_ok() { break; }
                 tokio::time::sleep(Duration::from_millis(50)).await;
             }
