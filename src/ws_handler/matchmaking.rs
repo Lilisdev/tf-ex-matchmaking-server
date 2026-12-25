@@ -901,8 +901,13 @@ pub async fn handle_socket(
                             Err(err) => warn!("{} crown refused : {}", who, err),
                         }
                     }
-                    ClientMsg::ResumeLobby { room_id, room_peer_id, in_lobby } => {
-                        match cloned_state_recv.resume_lobby(ip, &room_id, &room_peer_id, in_lobby).await {
+                    ClientMsg::SetResumeKey { key } => {
+                        if let Err(err) = cloned_state_recv.set_resume_key(ip, key).await {
+                            warn!("{} resume key refused : {}", who, err);
+                        }
+                    }
+                    ClientMsg::ResumeLobby { room_id, room_peer_id, in_lobby, key } => {
+                        match cloned_state_recv.resume_lobby(ip, &room_id, &room_peer_id, in_lobby, key.as_deref()).await {
                             Ok(lobby) => { let _ = cloned_state_recv.send_lobby_update(lobby.room_id()).await; }
                             Err(err) => {
                                 warn!("{} cannot go back to room {} : {}", who, room_id, err);
