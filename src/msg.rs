@@ -209,6 +209,10 @@ pub enum ClientMsg {
         /// after `QP_BOT_AFTER_SECS` without a human).
         #[serde(default = "default_opponents")]
         opponents: String,
+        /// Hyperfold: the queue, by its network rules: "hyperfold" (default, what a client that says nothing gets) or
+        /// "tfex". Two queues never meet.
+        #[serde(default)]
+        rules: String,
     },
     ExitQuickPlay {},
     EnterRanked {

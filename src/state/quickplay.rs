@@ -56,6 +56,37 @@ impl Opponents {
     }
 }
 
+/// Hyperfold: the network rules of a Quick Play queue (user, 25/12: "quick play doit pouvoir choisir la file").
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Rules {
+    /// One step a game frame, nothing guessed: what our pages play when the lobby says nothing.
+    #[default]
+    Hyperfold,
+    /// TF.EX's: four steps a game frame, missing inputs guessed then corrected.
+    TfEx,
+}
+
+/// The lobby's network settings, as the game's NETPLAY SETTINGS writes them (`NetplaySettings.cs`); -1 = automatic.
+pub const NETPLAY_MOD_NAME: &str = "Hyperfold.Netplay";
+const TFEX_TICKS: &str = "4";
+
+impl Rules {
+    pub fn parse(value: &str) -> Self {
+        if value.eq_ignore_ascii_case("tfex") {
+            Self::TfEx
+        } else {
+            Self::Hyperfold
+        }
+    }
+
+    fn of(lobby: &Lobby) -> Self {
+        let tfex = lobby.mods().iter().any(|m| {
+            m.name() == NETPLAY_MOD_NAME && m.data().get("Ticks").map(String::as_str) == Some(TFEX_TICKS)
+        });
+        if tfex { Self::TfEx } else { Self::Hyperfold }
+    }
+}
+
 #[cfg(test)]
 pub fn bot_after_secs() -> u64 {
     QP_BOT_AFTER_SECS
@@ -69,6 +100,7 @@ pub struct QuickplayQueued {
     pub is_wide: bool,
     pub local_players: usize,
     pub opponents: Opponents,
+    pub rules: Rules,
     pub queued_at: Instant,
 }
 
@@ -126,6 +158,7 @@ pub fn should_auto_start(
 }
 
 impl AppState {
+    #[cfg(test)]
     pub async fn enter_quick_play(
         &self,
         addr: SocketAddr,
@@ -133,6 +166,19 @@ impl AppState {
         is_wide: bool,
         local_players: usize,
         opponents: Opponents,
+    ) -> QuickPlayOutcome {
+        self.enter_quick_play_queue(addr, name, is_wide, local_players, opponents, Rules::default())
+            .await
+    }
+
+    pub async fn enter_quick_play_queue(
+        &self,
+        addr: SocketAddr,
+        name: String,
+        is_wide: bool,
+        local_players: usize,
+        opponents: Opponents,
+        rules: Rules,
     ) -> QuickPlayOutcome {
         let name = crate::identity::public_name(&name);
 
@@ -183,6 +229,7 @@ impl AppState {
                 is_wide,
                 local_players,
                 opponents,
+                rules,
                 queued_at: Instant::now(),
             };
 
@@ -196,7 +243,7 @@ impl AppState {
         }
 
         if let Some(lobby) =
-            Self::nearest_open_quick_play(&mut lobbies, &location, is_wide, local_players)
+            Self::nearest_open_quick_play(&mut lobbies, &location, is_wide, local_players, rules)
         {
             return match self
                 .seat_member(lobby, addr, name, true, local_players)
@@ -215,6 +262,7 @@ impl AppState {
             .enumerate()
             .filter(|(_, q)| {
                 q.is_wide == is_wide
+                    && q.rules == rules
                     && q.local_players + local_players <= MAX_PLAYERS
                     && !matches!(q.opponents, Opponents::Bots | Opponents::Bot(_))
             })
@@ -244,10 +292,11 @@ impl AppState {
                     is_wide,
                     local_players,
                     opponents,
+                    rules,
                     queued_at: Instant::now(),
                 });
 
-                return QuickPlayOutcome::Queued(QueueCounts::of(&queue));
+                return QuickPlayOutcome::Queued(counts_of(&queue, rules));
             };
 
             partner_client.room = Some(Room::new(room_id.clone()));
@@ -294,7 +343,7 @@ impl AppState {
                 .players(vec![host])
                 .kind(LobbyKind::QuickPlay)
                 .origin(Some(partner.location.clone()))
-                .mods(quick_play_mods(is_wide))
+                .mods(quick_play_mods(is_wide, rules))
                 .is_report_enabled(self.reports.is_some())
                 .build();
 
@@ -329,10 +378,11 @@ impl AppState {
             is_wide,
             local_players,
             opponents,
+            rules,
             queued_at: Instant::now(),
         });
 
-        QuickPlayOutcome::Queued(QueueCounts::of(&queue))
+        QuickPlayOutcome::Queued(counts_of(&queue, rules))
     }
 
     /// Hyperfold: a Quick Play match against a bot. The searcher's device is the host and plays
@@ -400,12 +450,13 @@ impl AppState {
             .players(vec![host])
             .kind(LobbyKind::QuickPlay)
             .origin(Some(searcher.location.clone()))
-            .mods(quick_play_mods(searcher.is_wide))
+            .mods(quick_play_mods(searcher.is_wide, searcher.rules))
             .is_report_enabled(self.reports.is_some())
             .build();
 
         lobby.add_guests(&owner, searcher.local_players);
-        let online_bot = match self.online_bot() {
+        // The online bot plays our rules only.
+        let online_bot = match self.online_bot().filter(|_| searcher.rules == Rules::Hyperfold) {
             Some(config) => {
                 let map_id = config.pick_map();
                 lobby.reserve_online_bot_seat(searcher.local_players, bot_rating, map_id)?;
@@ -475,6 +526,7 @@ impl AppState {
         location: &Location,
         is_wide: bool,
         local_players: usize,
+        rules: Rules,
     ) -> Option<&'a mut Lobby> {
         lobbies
             .iter_mut()
@@ -485,6 +537,7 @@ impl AppState {
                     && !l.in_game()
                     && l.free_seats() >= local_players
                     && lobby_is_wide(l) == is_wide
+                    && Rules::of(l) == rules
             })
             .min_by_key(|l| {
                 l.origin()
@@ -557,6 +610,7 @@ impl AppState {
                     &queued.location,
                     queued.is_wide,
                     queued.local_players,
+                    queued.rules,
                 );
 
                 match target {
@@ -684,41 +738,63 @@ impl AppState {
     }
 
     async fn push_queue_status(&self) {
-        let (addrs, counts) = {
-            let queue = self.queues.quick_play.lock().await;
+        // Each player is told how many search in its own queue.
+        for rules in [Rules::Hyperfold, Rules::TfEx] {
+            let (addrs, counts) = {
+                let queue = self.queues.quick_play.lock().await;
 
-            (
-                queue.iter().map(|q| q.addr.to_string()).collect::<Vec<_>>(),
-                QueueCounts::of(&queue),
+                (
+                    queue
+                        .iter()
+                        .filter(|q| q.rules == rules)
+                        .map(|q| q.addr.to_string())
+                        .collect::<Vec<_>>(),
+                    counts_of(&queue, rules),
+                )
+            };
+
+            if addrs.is_empty() {
+                continue;
+            }
+
+            self.send_msg_to_addrs(
+                &addrs,
+                ServerMsg::QuickPlayStatus {
+                    queued: true,
+                    searching_standard: counts.standard,
+                    searching_wide: counts.wide,
+                    message: "".to_string(),
+                },
             )
-        };
-
-        if addrs.is_empty() {
-            return;
+            .await;
         }
-
-        self.send_msg_to_addrs(
-            &addrs,
-            ServerMsg::QuickPlayStatus {
-                queued: true,
-                searching_standard: counts.standard,
-                searching_wide: counts.wide,
-                message: "".to_string(),
-            },
-        )
-        .await;
     }
 }
 
-fn quick_play_mods(is_wide: bool) -> Vec<lobby::Mod> {
+fn counts_of(queue: &[QuickplayQueued], rules: Rules) -> QueueCounts {
+    let same: Vec<QuickplayQueued> = queue.iter().filter(|q| q.rules == rules).cloned().collect();
+    QueueCounts::of(&same)
+}
+
+fn quick_play_mods(is_wide: bool, rules: Rules) -> Vec<lobby::Mod> {
+    let mut mods = vec![];
+
     if is_wide {
-        vec![lobby::Mod::new(
+        mods.push(lobby::Mod::new(
             WIDER_SET_MOD_NAME.to_string(),
             HashMap::from([("IsWide".to_string(), "True".to_string())]),
-        )]
-    } else {
-        vec![]
+        ));
     }
+    // Our own rules are what a lobby that says nothing plays.
+    if rules == Rules::TfEx {
+        let values = [("Ticks", TFEX_TICKS), ("Forecast", "-1"), ("Delay", "-1")];
+        mods.push(lobby::Mod::new(
+            NETPLAY_MOD_NAME.to_string(),
+            values.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+        ));
+    }
+
+    mods
 }
 
 #[cfg(test)]
@@ -900,6 +976,48 @@ mod tests {
         assert_eq!(partner_addr, first.to_string());
         assert!(lobby_is_wide(&lobby));
         assert_eq!(state.exit_quick_play(second).await, QueueCounts::default());
+    }
+
+    async fn enter(state: &AppState, addr: SocketAddr, rules: &str) -> QuickPlayOutcome {
+        state
+            .enter_quick_play_queue(addr, "p".to_string(), false, 1, Opponents::Humans, Rules::parse(rules))
+            .await
+    }
+
+    #[tokio::test]
+    async fn quick_play_queues_with_other_rules_never_meet() {
+        let addrs: Vec<SocketAddr> = (1..=6).map(test_addr).collect();
+        let state = state_with_clients(&addrs).await;
+        let one = QueueCounts { standard: 1, wide: 0 };
+
+        assert!(matches!(enter(&state, addrs[0], "tfex").await, QuickPlayOutcome::Queued(c) if c == one));
+        // The other queue: alone in it, and told so.
+        assert!(matches!(enter(&state, addrs[1], "hyperfold").await, QuickPlayOutcome::Queued(c) if c == one));
+
+        let QuickPlayOutcome::Paired { lobby: tfex, partner_addr, .. } = enter(&state, addrs[2], "TFEX").await else {
+            panic!("two players of the TF.EX queue pair");
+        };
+        assert_eq!(partner_addr, addrs[0].to_string());
+        assert_eq!(Rules::of(&tfex), Rules::TfEx);
+
+        // An open lobby of the other rules is not joined, at once nor by the tick.
+        assert!(matches!(enter(&state, addrs[1], "hyperfold").await, QuickPlayOutcome::Queued(_)));
+        state.quick_play_tick().await;
+        assert!(!state.lobbies.lock().await[0].has_member(&addrs[1].to_string()));
+
+        // A client that says nothing is in our queue.
+        let QuickPlayOutcome::Paired { lobby: ours, partner_addr, .. } = enter(&state, addrs[3], "").await else {
+            panic!("two players of our queue pair");
+        };
+        assert_eq!(partner_addr, addrs[1].to_string());
+        assert_eq!(Rules::of(&ours), Rules::Hyperfold);
+        assert!(ours.mods().is_empty(), "nothing changes for our queue");
+
+        // Each open lobby takes the latecomer of its own rules.
+        let QuickPlayOutcome::Seated { lobby, .. } = enter(&state, addrs[4], "tfex").await else { panic!("seated") };
+        assert_eq!(lobby.room_id(), tfex.room_id());
+        let QuickPlayOutcome::Seated { lobby, .. } = enter(&state, addrs[5], "hyperfold").await else { panic!("seated") };
+        assert_eq!(lobby.room_id(), ours.room_id());
     }
 
     #[tokio::test]
