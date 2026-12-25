@@ -51,6 +51,10 @@ const DRAWN_VARIANTS: [&str; 5] = ["SECRET ARROWS", "SHOW DODGE COOLDOWN", "SHOW
 /// The 1v1 tournament rules: the bot's engine plays the two together only.
 const TOURNAMENT_VARIANTS: [&str; 2] = ["NO AUTOBALANCE", "SYMMETRICAL TREASURE"];
 
+/// The leader's own tower (Hyperfold.Inner TowerShare). Its level goes from page to page: the server's bot has not got it,
+/// and would play another tower than the players (map_id is -1, "random").
+const OWN_TOWER_MOD_NAME: &str = "Hyperfold.Tower";
+
 /// The first of these variants the bot cannot play.
 fn unplayable_variant(variants: &[String]) -> Option<&str> {
     let on = |name: &str| variants.iter().any(|v| v == name);
@@ -97,6 +101,9 @@ fn reserve(lobby: &mut Lobby, host: SocketAddr, seat: usize, kind: &str) -> Resu
     }
     if !matches!(game.mode, LAST_MAN_STANDING_MODE | HEAD_HUNTERS_MODE) || game.map_id < -1 || lobby.mods().iter().any(|m| m.name() == super::WIDER_SET_MOD_NAME && m.data().get("IsWide").is_some_and(|v| v.eq_ignore_ascii_case("true"))) {
         return Err("Server bots play Last Man Standing or Headhunters".into());
+    }
+    if lobby.mods().iter().any(|m| m.name() == OWN_TOWER_MOD_NAME) {
+        return Err("Server bots play the game's own towers".into());
     }
     let ticket = Uuid::new_v4();
     lobby.versus_pending = Some(Reservation { ticket, seat, host, kind: kind.into(), created: Instant::now() });
@@ -230,6 +237,9 @@ mod tests {
             l.update_settings(4, game.clone(), vec![]);
             assert!(reserve(l, host, 1, "lili.warden").is_err());
             game.mode = 3;
+            let own: crate::state::lobby::Mod = serde_json::from_value(serde_json::json!({"Name": "Hyperfold.Tower", "Data": {"Hash": "0", "Title": "MINE"}})).unwrap();
+            l.update_settings(4, game.clone(), vec![own]);
+            assert!(reserve(l, host, 1, "lili.warden").unwrap_err().contains("own towers"), "the leader's own tower");
             game.variants = vec!["BIG HEADS".into(), "MAX ARROWS".into()];
             l.update_settings(4, game.clone(), vec![]);
             assert!(reserve(l, host, 1, "lili.warden").unwrap_err().contains("MAX ARROWS"));
