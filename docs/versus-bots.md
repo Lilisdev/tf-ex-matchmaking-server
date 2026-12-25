@@ -12,6 +12,8 @@ Set `VS_BOT_ROOT` to an absolute, operator-controlled directory outside the web 
 
 The peer connects to loopback on the matchmaking `PORT` (default 3000). No TURN configuration is forwarded. Direct connectivity in this test does not prove connectivity across the Internet. Two concurrent peers per process at most. Configure a separate process group supervisor for shutdown. Do not log request bodies, child environments or join tickets.
 
+`VS_BOT_LEARN_DIR` (optional, absolute, written by the bots): where the bots keep what they learn. Without it none learns; with it, only those its `settings.json` names (tfbot-net, docs/learning.md). Install a tfbot-net that knows `--learn-dir` first: an older one would not start.
+
 ## Protocol and limits
 
 `ServerBots` is an optional catalogue of IDs on the lobby. Omission means there is no server selector. The host can send `{"AddServerBot":{"seat":1,"bot":"lili.warden"}}` (zero-based). The server reserves a place for 20 seconds, starts the peer and accepts its single-use ticket on a loopback `JoinLobby`. The host never receives the ticket. `ServerBot` and `BotKind` come from matchmaking; a nickname is not evidence that a bot is hosted. No fallback to a local bot occurs. A refusal is logged and shown to the host as a `Notice` (all places taken: "All server bots are busy, try again later").

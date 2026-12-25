@@ -1,6 +1,6 @@
 //! Opt-in unranked duels. No client-supplied path, command, address or download.
 use super::{lobby::{Lobby, LobbyKind}, AppState};
-use std::{net::SocketAddr, path::PathBuf, process::Stdio, sync::Arc, time::{Duration, Instant}};
+use std::{ffi::OsString, net::SocketAddr, path::PathBuf, process::Stdio, sync::Arc, time::{Duration, Instant}};
 use tokio::{process::Command, sync::Semaphore};
 use tracing::{info, warn};
 use uuid::Uuid;
@@ -21,16 +21,25 @@ pub struct VersusBots {
     root: PathBuf,
     places: Arc<Semaphore>,
     idle: Duration,
+    /// `VS_BOT_LEARN_DIR`: where the bots keep what they learn; its settings.json says which ones do (tfbot-net docs/learning.md).
+    learn_dir: Option<PathBuf>,
 }
 
 impl VersusBots {
     pub fn from_env() -> Option<Self> {
         let root = std::env::var_os("VS_BOT_ROOT").map(PathBuf::from)?;
-        Some(Self::new(root, PLACES, idle_limit(std::env::var("VS_BOT_IDLE_SECS").ok().as_deref())))
+        let mut bots = Self::new(root, PLACES, idle_limit(std::env::var("VS_BOT_IDLE_SECS").ok().as_deref()));
+        bots.learn_dir = std::env::var_os("VS_BOT_LEARN_DIR").map(PathBuf::from).filter(|dir| dir.is_absolute());
+        Some(bots)
     }
 
     fn new(root: PathBuf, places: usize, idle: Duration) -> Self {
-        Self { root, places: Arc::new(Semaphore::new(places)), idle }
+        Self { root, places: Arc::new(Semaphore::new(places)), idle, learn_dir: None }
+    }
+
+    /// Nothing without a folder: a bot older than --learn-dir would not start.
+    fn learn_args(&self) -> Vec<OsString> {
+        self.learn_dir.iter().flat_map(|dir| ["--learn-dir".into(), dir.clone().into_os_string()]).collect()
     }
 }
 
@@ -127,6 +136,7 @@ impl AppState {
             .args(["--join-room", &room, "--server", &format!("ws://127.0.0.1:{port}"), "--bot"]).arg(bot)
             .arg("--game-dir").arg(root.join("game"))
             .args(["--site", "hyperfold", "--start", "lobby", "--archer", "1", "--duration-secs", "86400"])
+            .args(bots.learn_args())
             .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).kill_on_drop(true).spawn();
         let mut child = launch.map_err(|_| { lobby.versus_pending = None; "Could not start server bot" })?;
         let state = self.clone();
@@ -214,6 +224,13 @@ impl AppState {
 mod tests {
     use super::*;
     use crate::state::test_support::*;
+    #[test]
+    fn a_bot_is_told_to_learn_only_with_a_folder() {
+        let mut bots = VersusBots::new("/bots".into(), 1, DEFAULT_IDLE);
+        assert!(bots.learn_args().is_empty());
+        bots.learn_dir = Some("/data/learn".into());
+        assert_eq!(bots.learn_args(), ["--learn-dir", "/data/learn"]);
+    }
     #[test]
     fn a_server_bot_is_named_as_published() {
         let shown = |id: &str| filename(id).unwrap().to_ascii_uppercase();
