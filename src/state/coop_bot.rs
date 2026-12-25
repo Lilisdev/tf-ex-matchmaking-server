@@ -101,7 +101,7 @@ impl AppState {
     /// Every few seconds: does the service answer, and for which modes?
     pub async fn coop_bot_tick(&self) {
         let Some(bots) = &self.coop_bots else { return };
-        let modes = match bots.ask(json!({"op": "hello"})).await {
+        let modes: Vec<i32> = match bots.ask(json!({"op": "hello"})).await {
             Ok((answer, _)) => answer["modes"].as_array().map(|m| m.iter().filter_map(|v| v.as_i64()).map(|v| v as i32).collect()).unwrap_or_default(),
             Err(_) => vec![],
         };
