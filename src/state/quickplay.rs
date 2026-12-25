@@ -1191,6 +1191,19 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn with_the_keys_off_the_shared_account_is_rated_as_before() {
+        let addrs = ranked_state_addrs(3);
+        let (state, ranking) = ranked_state(&addrs).await;
+        let state = state.with_identity_keys(crate::identity_keys::IdentityKeys::turned_off());
+        for (n, (addr, key)) in addrs.iter().zip([Some(1), None, Some(2)]).enumerate() {
+            assert_eq!(wins_as_steam(&state, *addr, key).await, None);
+            assert_eq!(ranking.rating_of(STEAM).unwrap().matches, n as u32 + 1);
+        }
+        let view = ranking.leaderboard_view(Some(STEAM));
+        assert_eq!((view.total, view.own.unwrap().matches), (1, 3));
+    }
+
+    #[tokio::test]
     async fn bot_match_starts_on_ready_and_rates_the_human_by_half() {
         let addrs = ranked_state_addrs(1);
         let (state, ranking) = ranked_state(&addrs).await;
