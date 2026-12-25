@@ -204,6 +204,8 @@ pub async fn run(ranking: Arc<dyn Ranking>) {
         .route("/identity/status", post(identity_keys::status_handler).layer(DefaultBodyLimit::max(MAX_IDENTITY_BYTES)))
         .route("/identity/code", post(identity_keys::code_handler).layer(DefaultBodyLimit::max(MAX_IDENTITY_BYTES)))
         .route("/identity/link", post(identity_keys::link_handler).layer(DefaultBodyLimit::max(MAX_IDENTITY_BYTES)))
+        .route("/identity/devices", post(identity_keys::devices_handler).layer(DefaultBodyLimit::max(MAX_IDENTITY_BYTES)))
+        .route("/identity/remove", post(identity_keys::remove_handler).layer(DefaultBodyLimit::max(MAX_IDENTITY_BYTES)))
         .route_layer(middleware::from_fn(refuse_browsers))
         .layer(
             TraceLayer::new_for_http()
@@ -228,6 +230,7 @@ pub async fn run(ranking: Arc<dyn Ranking>) {
     });
 
     let drain_state = state.clone();
+    let stopping_state = state.clone();
 
     let mut jobs_task = tokio::spawn(async move {
         tracing::info!("Jobs started");
@@ -242,6 +245,7 @@ pub async fn run(ranking: Arc<dyn Ranking>) {
             jobs_task.abort();
         },
     }
+    stopping_state.identity_keys().flush();
 }
 
 async fn resolve_relay_public_port(relay: &Relay) -> std::io::Result<()> {

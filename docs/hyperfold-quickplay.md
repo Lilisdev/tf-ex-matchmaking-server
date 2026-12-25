@@ -198,6 +198,13 @@ by the browser (`src/identity_keys.rs`).
   then `POST /identity/link` on the new one. `POST /identity/status` answers `free`, `linked`, `other` or `unavailable`.
   Body: `{"account": "steam:<16 hex>", "key": "...", "code": "..."}`.
 - 8 devices for one account; one more replaces the one unused for the longest.
+- `POST /identity/devices`, for a linked device only: `{"devices": [{"id", "name", "linked", "used", "this"}]}`, the last
+  used first; Unix seconds, or null when not known (linked before this was kept). `name` in the body names the device
+  that asks: it is what that device says of itself, not a proof. `used` is its last `Identify`, on the disk within 10 s.
+- `POST /identity/remove` with `device` (an `id`), by a linked device: 204. Its key, so also the recovery key shown on it,
+  is refused from then on; its open session is told, no longer rated, and closed. 403 not a device of this account, 404 no such
+  device, 409 the last device, 429 more than 10 requests in 10 minutes from this device, 503 not written (nothing is removed).
+- Any linked device can remove the others: a stolen one must be removed before it does so.
 - Unreadable `identity-keys.json`: it is left as it is and no page Steam account is rated until it is repaired.
 - To free an account whose keys are all lost: check who asks, stop the server, remove the account's entry from
   `identity-keys.json`, start the server. The next key given takes the account, with its rating.

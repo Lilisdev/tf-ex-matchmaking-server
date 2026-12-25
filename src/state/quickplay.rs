@@ -1182,6 +1182,45 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_removed_device_stops_playing_for_the_account_in_its_match() {
+        const ACCOUNT: &str = "steam:0123456789abcdef";
+        let addrs = ranked_state_addrs(3);
+        let (state, ranking) = ranked_state(&addrs).await;
+        let matches = || ranking.rating_of(STEAM).map_or(0, |r| r.matches);
+        wins_as_steam(&state, addrs[0], Some(1)).await;
+        let code = crate::identity_keys::Secret::new(state.identity_keys().new_code(ACCOUNT, &page_key(1)).unwrap());
+        assert!(state.identity_keys().link(ACCOUNT, &page_key(2), &code, "second"));
+        assert_eq!(wins_as_steam(&state, addrs[1], Some(2)).await, None);
+        assert_eq!(matches(), 2, "linked, it is rated");
+
+        let (sender, mut told) = tokio::sync::mpsc::channel(64);
+        state.add_connexion(addrs[1], sender).await.unwrap();
+        let (sender, mut owner_told) = tokio::sync::mpsc::channel(64);
+        state.add_connexion(addrs[0], sender).await.unwrap();
+        // The same browser, on another identity: it is not concerned.
+        state.identify_client_with_key(addrs[2], "steam:fedcba9876543210:touch".into(), "TWO".into(), Some(&page_key(2))).await.unwrap();
+        state.enter_quick_play(addrs[1], "LILI".into(), false, 1, Opponents::Bots).await;
+        state.lobbies.lock().await.first_mut().unwrap().set_all_ready();
+        state.quick_play_tick().await;
+        while told.try_recv().is_ok() {}
+        while owner_told.try_recv().is_ok() {}
+
+        let id = state.identity_keys().devices(ACCOUNT, &page_key(2), "").unwrap().into_iter().find(|d| d.this).unwrap().id;
+        state.remove_device(ACCOUNT, &page_key(1), &id).await.unwrap();
+        assert!(matches!(told.try_recv(), Ok(axum_typed_websockets::Message::Item(crate::msg::ServerMsg::Notice { .. }))));
+        assert!(matches!(told.try_recv(), Ok(axum_typed_websockets::Message::Close(None))));
+        assert!(owner_told.try_recv().is_err(), "the owner's session goes on");
+        state.handle_match_report(addrs[1], 0, None, None, None, None, None).await;
+        assert_eq!(matches(), 2, "the match under way counts for nobody's rating");
+
+        let refused = state.identify_client_with_key(addrs[1], STEAM.into(), "LILI".into(), Some(&page_key(2))).await.unwrap();
+        assert_eq!(refused, Some(crate::identity_keys::Unrated::OtherKey), "it does not come back");
+        let clients = state.clients.lock().await;
+        assert_eq!(clients.get(&(addrs[2], None)).unwrap().player_id.as_deref(), Some("steam:fedcba9876543210:touch"));
+        assert_eq!(clients.get(&(addrs[0], None)).unwrap().player_id.as_deref(), Some(STEAM));
+    }
+
+    #[tokio::test]
     async fn everyone_shares_the_test_account_when_no_page_gives_a_key() {
         let addrs = ranked_state_addrs(2);
         let (state, ranking) = ranked_state(&addrs).await;

@@ -18,6 +18,8 @@ pub struct Client {
     /// Hyperfold: set instead of `player_id` for a client refused its Steam identity (Claim::Unrated): it takes its
     /// seat back with it, and everything about ratings sees an unidentified player.
     pub unrated_seat_id: Option<String>,
+    /// Hyperfold: the digest of the key it identified with, to find it when that device is removed.
+    pub key_digest: Option<String>,
 }
 
 impl Client {
@@ -34,6 +36,7 @@ impl Client {
             player_id: None,
             resume_key: None,
             unrated_seat_id: None,
+            key_digest: None,
         }
     }
 

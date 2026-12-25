@@ -181,7 +181,7 @@ impl AppState {
         self.close_connections(&unseated).await;
     }
 
-    async fn close_connections(&self, addrs: &[SocketAddr]) {
+    pub(super) async fn close_connections(&self, addrs: &[SocketAddr]) {
         let senders: Vec<_> = {
             let connections = self.connections.lock().await;
 

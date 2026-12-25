@@ -467,6 +467,28 @@ mod tests {
         assert!(state.resume_lobby(new, &room, &refused, false, None).await.is_ok());
     }
 
+    #[tokio::test]
+    async fn a_removed_device_finds_its_seat_again_unrated() {
+        const STEAM: &str = "steam:0123456789abcdef:touch";
+        const ACCOUNT: &str = "steam:0123456789abcdef";
+        let key = |n: u8| crate::identity_keys::Secret::new(format!("{n:02x}").repeat(32));
+        let (state, a, room) = playing(2).await;
+        let keys = state.identity_keys();
+        keys.claim(STEAM, Some(&key(1)));
+        let code = crate::identity_keys::Secret::new(keys.new_code(ACCOUNT, &key(1)).unwrap());
+        assert!(keys.link(ACCOUNT, &key(2), &code, ""));
+        state.identify_client_with_key(a[1], STEAM.into(), "LILI".into(), Some(&key(2))).await.unwrap();
+        let seat = peer(&state, a[1]).await;
+
+        let id = keys.devices(ACCOUNT, &key(2), "").unwrap().into_iter().find(|d| d.this).unwrap().id;
+        state.remove_device(ACCOUNT, &key(1), &id).await.unwrap();
+        assert!(state.keep_seat(a[1]).await, "its connection is closed, not its match");
+        let new = connect(&state, 9, "local:x").await;
+        assert!(state.identify_client_with_key(new, STEAM.into(), "LILI".into(), Some(&key(2))).await.unwrap().is_some());
+        assert!(state.resume_lobby(new, &room, &seat, false, None).await.is_ok());
+        assert!(state.clients.get_client(new).await.unwrap().player_id.is_none());
+    }
+
     #[test]
     fn an_older_page_may_leave_the_key_out() {
         let m: crate::msg::ClientMsg = serde_json::from_str(r#"{"ResumeLobby":{"room_id":"r","room_peer_id":"p"}}"#).unwrap();

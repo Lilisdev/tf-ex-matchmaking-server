@@ -33,7 +33,7 @@ use tracing::{info, warn};
 
 use crate::{
     constants::{LEADERBOARD_COOLDOWN_SECS, PROFILE_COOLDOWN_MS, SERVER_UPDATED_MESSAGE},
-    identity_keys::{page_steam_account, Claim, IdentityKeys, Secret, Unrated},
+    identity_keys::{page_steam_account, unrated_seat_id, Claim, IdentityKeys, RemovalRefused, Secret, Unrated},
     msg::{LeaderboardView, PlayerProfile, ServerMsg},
     state::host_controls::LEADER_LEFT_REASON,
     ranking::{NoRanking, Ranking},
@@ -337,6 +337,7 @@ impl AppState {
                 .ok_or("Client not found".to_string())?;
 
             client.name = name.clone();
+            client.key_digest = key.and_then(Secret::key_digest);
             let refused = match claim {
                 Claim::Unrated { why, seat_id } => {
                     client.player_id = None;
@@ -362,6 +363,33 @@ impl AppState {
         }
 
         Ok(refused)
+    }
+
+    /// Hyperfold: `key`, a linked device, removes the device `id` of its account. The removed one stops playing for
+    /// the account at once, a match under way included, and its connections are closed; coming back, it is refused
+    /// like any other key, but finds its seat again (same `unrated_seat_id`).
+    pub async fn remove_device(&self, account: &str, key: &Secret, id: &str) -> Result<(), RemovalRefused> {
+        let cut: Vec<SocketAddr> = {
+            // Held from the removal to the last session changed: nobody identifies with the key in between.
+            let mut clients = self.clients.lock().await;
+            let digest = self.identity_keys.remove(account, key, id)?;
+
+            clients
+                .iter_mut()
+                .filter(|(_, client)| client.key_digest.as_deref() == Some(digest.as_str()))
+                .filter_map(|((ipv4, _), client)| {
+                    let player_id = client.player_id.take_if(|id| page_steam_account(id) == Some(account))?;
+                    client.unrated_seat_id = Some(unrated_seat_id(&digest, &player_id));
+                    Some(*ipv4)
+                })
+                .collect()
+        };
+
+        let text = "This device was removed from the account".to_string();
+        let addrs: Vec<String> = cut.iter().map(|addr| addr.to_string()).collect();
+        self.send_msg_to_addrs(&addrs, ServerMsg::Notice { text }).await;
+        self.close_connections(&cut).await;
+        Ok(())
     }
 
     pub async fn leaderboard_for(&self, addr: SocketAddr) -> Option<LeaderboardView> {
