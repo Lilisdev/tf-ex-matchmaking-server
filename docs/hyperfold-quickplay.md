@@ -183,6 +183,25 @@ least one rated match are listed. The server ignores requests sent less than 2 s
 - A bot match takes the bot whose rating (1200 / 1500 / 1800) is nearest the searcher's
   rating.
 
+## Steam identities and their key
+
+A page's Steam identity is `steam:<16 hex digits>:<touch|controller|keyboard>`; the digits hash the account name, so
+whoever knows the name can compute it. `Identify` therefore takes an optional `key`, 32 to 64 lowercase hex digits drawn
+by the browser (`src/identity_keys.rs`).
+
+- The first key given for an account is linked to it, for its three inputs. The server keeps its SHA-256 only, in
+  `$RATINGS_DIR/identity-keys.json`.
+- Another key, or none (pages up to 0.31.0), once the account is linked: the client plays unrated and gets a `Notice`.
+  While no key is linked, a client without a key is rated as before.
+- `hf:`, `local:` and `steam:<SteamID64>` (desktop TF.EX) need no key.
+- Another device is linked with a code: `POST /identity/code` on a linked one (8 letters, once, 10 minutes, 5 wrong tries),
+  then `POST /identity/link` on the new one. `POST /identity/status` answers `free`, `linked`, `other` or `unavailable`.
+  Body: `{"account": "steam:<16 hex>", "key": "...", "code": "..."}`.
+- 8 devices for one account; one more replaces the one unused for the longest.
+- Unreadable `identity-keys.json`: it is left as it is and no page Steam account is rated until it is repaired.
+- To free an account whose keys are all lost: check who asks, stop the server, remove the account's entry from
+  `identity-keys.json`, start the server. The next key given takes the account, with its rating.
+
 ## 6. Server configuration
 
 | env                 | default | meaning                                                         |

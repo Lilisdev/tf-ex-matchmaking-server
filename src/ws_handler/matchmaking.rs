@@ -230,13 +230,20 @@ pub async fn handle_socket(
 
                         cloned_state_recv.record_keep_alive_rtt(ip).await;
                     }
-                    ClientMsg::Identify { player_id, name } => {
+                    ClientMsg::Identify { player_id, name, key } => {
                         let claimed = format!("{} ({})", name, player_id);
 
-                        if let Err(err) =
-                            cloned_state_recv.identify_client(ip, player_id, name).await
+                        match cloned_state_recv
+                            .identify_client_with_key(ip, player_id, name, key.as_ref())
+                            .await
                         {
-                            warn!("Identify from {} rejected : {}", claimed, err);
+                            Ok(None) => {}
+                            Ok(Some(why)) => {
+                                info!("{} plays unrated : {:?}", claimed, why);
+                                let text = why.notice().to_string();
+                                let _ = send_task_in_rcv.send(Message::Item(ServerMsg::Notice { text })).await;
+                            }
+                            Err(err) => warn!("Identify from {} rejected : {}", claimed, err),
                         }
                     }
                     ClientMsg::GetLobbies {} => {

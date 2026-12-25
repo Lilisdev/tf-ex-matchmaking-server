@@ -1117,6 +1117,79 @@ mod tests {
         assert_eq!(bot.rating, 1000);
     }
 
+    const STEAM: &str = "steam:0123456789abcdef:touch";
+
+    fn page_key(n: u8) -> crate::identity_keys::Secret {
+        crate::identity_keys::Secret::new(format!("{n:02x}").repeat(32))
+    }
+
+    /// `addr` says it is STEAM, then wins a bot match.
+    async fn wins_as_steam(state: &AppState, addr: SocketAddr, key: Option<u8>) -> Option<crate::identity_keys::Unrated> {
+        let key = key.map(page_key);
+        let refused = state.identify_client_with_key(addr, STEAM.into(), "LILI".into(), key.as_ref()).await.unwrap();
+        let outcome = state.enter_quick_play(addr, "LILI".into(), false, 1, Opponents::Bots).await;
+        assert!(matches!(outcome, QuickPlayOutcome::Seated { .. }), "it plays, refused or not");
+        state.lobbies.lock().await.first_mut().unwrap().set_all_ready();
+        state.quick_play_tick().await;
+        state.handle_match_report(addr, 0, None, None, None, None, None).await;
+        state.lobbies.lock().await.clear();
+        refused
+    }
+
+    #[tokio::test]
+    async fn another_browser_does_not_play_a_steam_accounts_rated_matches() {
+        use crate::identity_keys::Unrated;
+        let addrs = ranked_state_addrs(3);
+        let (state, ranking) = ranked_state(&addrs).await;
+        let matches = || ranking.rating_of(STEAM).map_or(0, |r| r.matches);
+
+        assert_eq!(wins_as_steam(&state, addrs[0], Some(1)).await, None);
+        assert_eq!(matches(), 1);
+        assert_eq!(wins_as_steam(&state, addrs[1], Some(2)).await, Some(Unrated::OtherKey));
+        assert_eq!(matches(), 1, "another key");
+        assert_eq!(wins_as_steam(&state, addrs[2], None).await, Some(Unrated::NoKey));
+        assert_eq!(matches(), 1, "no key");
+        assert_eq!(wins_as_steam(&state, addrs[0], Some(1)).await, None);
+        assert_eq!(matches(), 2, "the owner goes on with its rating");
+    }
+
+    #[tokio::test]
+    async fn a_refused_client_does_not_rename_the_account() {
+        let addrs = ranked_state_addrs(2);
+        let (state, ranking) = ranked_state(&addrs).await;
+        state.identify_client_with_key(addrs[0], STEAM.into(), "LILI".into(), Some(&page_key(1))).await.unwrap();
+        state.identify_client_with_key(addrs[1], STEAM.into(), "THIEF".into(), Some(&page_key(2))).await.unwrap();
+        assert_eq!(ranking.rating_of(STEAM).unwrap().name, "LILI");
+    }
+
+    #[tokio::test]
+    async fn the_first_key_ends_the_claims_made_without_one() {
+        let addrs = ranked_state_addrs(3);
+        let (state, _) = ranked_state(&addrs).await;
+        let (sender, mut told) = tokio::sync::mpsc::channel(8);
+        state.add_connexion(addrs[0], sender).await.unwrap();
+        state.identify_client(addrs[0], "steam:0123456789abcdef:keyboard".into(), "OLD".into()).await.unwrap();
+        state.identify_client(addrs[2], "steam:fedcba9876543210:touch".into(), "OTHER".into()).await.unwrap();
+        state.identify_client_with_key(addrs[1], STEAM.into(), "LILI".into(), Some(&page_key(1))).await.unwrap();
+
+        let clients = state.clients.lock().await;
+        let id = |a: SocketAddr| clients.get(&(a, None)).unwrap().player_id.clone();
+        assert_eq!(id(addrs[0]), None, "the older page plays on, unrated");
+        assert_eq!(id(addrs[1]).as_deref(), Some(STEAM));
+        assert_eq!(id(addrs[2]).as_deref(), Some("steam:fedcba9876543210:touch"), "another account");
+        let Ok(Message::Item(ServerMsg::Notice { text })) = told.try_recv() else { panic!("it is not told") };
+        assert_eq!(text, "Not rated: reload the page");
+    }
+
+    #[tokio::test]
+    async fn everyone_shares_the_test_account_when_no_page_gives_a_key() {
+        let addrs = ranked_state_addrs(2);
+        let (state, ranking) = ranked_state(&addrs).await;
+        assert_eq!(wins_as_steam(&state, addrs[0], None).await, None);
+        assert_eq!(wins_as_steam(&state, addrs[1], None).await, None);
+        assert_eq!(ranking.rating_of(STEAM).unwrap().matches, 2);
+    }
+
     #[tokio::test]
     async fn bot_match_starts_on_ready_and_rates_the_human_by_half() {
         let addrs = ranked_state_addrs(1);

@@ -15,6 +15,9 @@ pub struct Client {
     pub player_id: Option<String>,
     /// Hyperfold: drawn by its page, told to nobody: with it that page alone takes its seat back (SetResumeKey).
     pub resume_key: Option<String>,
+    /// Hyperfold: set instead of `player_id` for a client refused its Steam identity (Claim::Unrated): it takes its
+    /// seat back with it, and everything about ratings sees an unidentified player.
+    pub unrated_seat_id: Option<String>,
 }
 
 impl Client {
@@ -30,6 +33,7 @@ impl Client {
             last_profile_request: None,
             player_id: None,
             resume_key: None,
+            unrated_seat_id: None,
         }
     }
 
@@ -45,6 +49,11 @@ impl Client {
             country if country.is_empty() => who,
             country => format!("{} [{}]", who, country),
         }
+    }
+
+    /// Who a seat is kept for.
+    pub fn seat_id(&self) -> Option<&str> {
+        self.player_id.as_deref().or(self.unrated_seat_id.as_deref())
     }
 
     pub fn keep_alive_sent(&mut self) {

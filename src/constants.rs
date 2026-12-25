@@ -51,6 +51,8 @@ pub const DEFAULT_REPORTS_MAX_MB: u64 = 750;
 
 pub const MAX_REPORT_BYTES: usize = 32 * 1024 * 1024;
 
+pub const MAX_IDENTITY_BYTES: usize = 1024;
+
 pub static REPORTS_PURGE_INTERVAL: u64 = 3600;
 
 pub const DEFAULT_RELAY_PORT: u16 = 4537;
