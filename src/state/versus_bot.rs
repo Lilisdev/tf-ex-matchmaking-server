@@ -1,6 +1,6 @@
 //! Opt-in unranked duels. No client-supplied path, command, address or download.
-use super::{lobby::{Lobby, LobbyKind}, AppState};
-use std::{ffi::OsString, net::SocketAddr, path::{Path, PathBuf}, process::Stdio, sync::Arc, time::{Duration, Instant}};
+use super::{coop_bot, lobby::{Lobby, LobbyKind}, AppState};
+use std::{ffi::OsString, future::Future, net::SocketAddr, path::{Path, PathBuf}, process::Stdio, sync::Arc, time::{Duration, Instant}};
 use tokio::{process::Command, sync::Semaphore};
 use tracing::{info, warn};
 use uuid::Uuid;
@@ -55,7 +55,7 @@ impl VersusBots {
     }
 }
 
-fn idle_limit(secs: Option<&str>) -> Duration {
+pub(super) fn idle_limit(secs: Option<&str>) -> Duration {
     secs.and_then(|s| s.trim().parse().ok()).filter(|s| *s > 0).map_or(DEFAULT_IDLE, Duration::from_secs)
 }
 
@@ -100,11 +100,20 @@ fn unplayable_variant(variants: &[String]) -> Option<&str> {
 
 #[derive(Clone)]
 pub(super) struct Reservation {
-    ticket: Uuid,
-    seat: usize,
-    host: SocketAddr,
-    kind: String,
-    created: Instant,
+    pub(super) ticket: Uuid,
+    pub(super) seat: usize,
+    pub(super) host: SocketAddr,
+    pub(super) kind: String,
+    pub(super) created: Instant,
+    /// How long the seat is kept for the ticket.
+    pub(super) wait: Duration,
+}
+/// How a server bot's stay ended.
+pub(super) struct Left {
+    /// It took its seat.
+    pub(super) seated: bool,
+    /// Its seat was taken back after too long without a match: the people to tell.
+    given_back: Option<Vec<String>>,
 }
 impl std::fmt::Debug for Reservation {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("reserved") }
@@ -143,7 +152,7 @@ fn reserve(lobby: &mut Lobby, host: SocketAddr, seat: usize, kind: &str, own_tow
         return Err("Server bots play the game's own towers".into());
     }
     let ticket = Uuid::new_v4();
-    lobby.versus_pending = Some(Reservation { ticket, seat, host, kind: kind.into(), created: Instant::now() });
+    lobby.versus_pending = Some(Reservation { ticket, seat, host, kind: kind.into(), created: Instant::now(), wait: WAIT });
     Ok(ticket)
 }
 impl AppState {
@@ -175,56 +184,73 @@ impl AppState {
         let mut child = launch.map_err(|_| { lobby.versus_pending = None; "Could not start server bot" })?;
         let state = self.clone();
         tokio::spawn(async move {
-            let mut peer = None;
-            let mut idle_since = Instant::now();
-            let mut given_back: Option<Vec<String>> = None;
-            loop {
-                tokio::select! {
-                    _ = child.wait() => break,
-                    _ = tokio::time::sleep(Duration::from_millis(500)) => {}
-                }
-                let mut rooms = state.lobbies.lock().await;
-                let Some(l) = rooms.iter_mut().find(|l| l.room_id() == room) else { break };
-                if let Some(r) = &l.versus_pending {
-                    if r.ticket == ticket && r.created.elapsed() < WAIT { continue; }
-                    break;
-                }
-                // Not the host's address: a player who lost the connection comes back with another one.
-                if !l.versus_busy() || !l.has_people() { break; }
-                let Some(addr) = l.addr_on_seat(seat) else { break };
-                if peer.is_none() { idle_since = Instant::now(); }
-                if peer.get_or_insert(addr.clone()) != &addr { break; }
-                // Never during a match. The seat goes under the same lock, so no match can start on it meanwhile.
-                if l.in_game() {
-                    idle_since = Instant::now();
-                } else if idle_since.elapsed() >= bots.idle {
-                    l.remove_player_or_spectator(addr.clone());
-                    given_back = Some(l.players().iter().map(|p| p.addr()).collect());
-                    let mut clients = state.clients.lock().await;
-                    if let Some((_, client)) = clients.iter_mut().find(|((ipv4, _), _)| ipv4.to_string() == addr) {
-                        client.room = None;
-                    }
-                    break;
-                }
-            }
+            let left = state.follow_server_bot(&room, seat, ticket, bots.idle, async { let _ = child.wait().await; }).await;
             let _ = child.kill().await;
             drop(place);
-            if let Some(people) = given_back {
-                info!("Server bot of room {room} left: no match for {} s", bots.idle.as_secs());
-                let _ = state.send_lobby_update(room.clone()).await;
-                state.send_msg_to_addrs(&people, ServerMsg::Notice { text: idle_notice(bots.idle) }).await;
-            }
-            let mut rooms = state.lobbies.lock().await;
-            if let Some(l) = rooms.iter_mut().find(|l| l.room_id() == room) {
-                if l.versus_pending.as_ref().is_some_and(|r| r.ticket == ticket) { l.versus_pending = None; }
-            }
+            state.server_bot_left(&room, ticket, left, bots.idle).await;
         });
         Ok(())
     }
 
+    /// From the ticket to the end of a server bot's stay: until `over` (its program ended), or until the lobby no longer wants it.
+    pub(super) async fn follow_server_bot(&self, room: &str, seat: usize, ticket: Uuid, idle: Duration, over: impl Future<Output = ()>) -> Left {
+        tokio::pin!(over);
+        let mut peer = None;
+        let mut idle_since = Instant::now();
+        let mut given_back = None;
+        loop {
+            tokio::select! {
+                _ = &mut over => break,
+                _ = tokio::time::sleep(Duration::from_millis(500)) => {}
+            }
+            let mut rooms = self.lobbies.lock().await;
+            let Some(l) = rooms.iter_mut().find(|l| l.room_id() == room) else { break };
+            if let Some(r) = &l.versus_pending {
+                if r.ticket == ticket && r.created.elapsed() < r.wait { continue; }
+                break;
+            }
+            // Not the host's address: a player who lost the connection comes back with another one.
+            if !l.versus_busy() || !l.has_people() { break; }
+            let Some(addr) = l.addr_on_seat(seat) else { break };
+            if peer.is_none() { idle_since = Instant::now(); }
+            if peer.get_or_insert(addr.clone()) != &addr { break; }
+            // Never during a match. The seat goes under the same lock, so no match can start on it meanwhile.
+            if l.in_game() {
+                idle_since = Instant::now();
+            } else if idle_since.elapsed() >= idle {
+                l.remove_player_or_spectator(addr.clone());
+                given_back = Some(l.players().iter().map(|p| p.addr()).collect());
+                let mut clients = self.clients.lock().await;
+                if let Some((_, client)) = clients.iter_mut().find(|((ipv4, _), _)| ipv4.to_string() == addr) {
+                    client.room = None;
+                }
+                break;
+            }
+        }
+        Left { seated: peer.is_some(), given_back }
+    }
+
+    /// Its program is stopped: the people are told, and the host may ask for a bot again.
+    pub(super) async fn server_bot_left(&self, room: &str, ticket: Uuid, left: Left, idle: Duration) {
+        if let Some(people) = left.given_back {
+            info!("Server bot of room {room} left: no match for {} s", idle.as_secs());
+            let _ = self.send_lobby_update(room.to_owned()).await;
+            self.send_msg_to_addrs(&people, ServerMsg::Notice { text: idle_notice(idle) }).await;
+        }
+        self.forget_ticket(room, ticket).await;
+    }
+
+    pub(super) async fn forget_ticket(&self, room: &str, ticket: Uuid) {
+        let mut rooms = self.lobbies.lock().await;
+        if let Some(l) = rooms.iter_mut().find(|l| l.room_id() == room) {
+            if l.versus_pending.as_ref().is_some_and(|r| r.ticket == ticket) { l.versus_pending = None; }
+        }
+    }
+
     /// The host's request; a refusal is shown to it in the lobby.
     pub async fn add_server_bot(&self, host: SocketAddr, seat: usize, kind: &str, reaction_ms: Option<i64>) {
-        if let Err(err) = self.request_versus_bot(host, seat, kind, reaction_ms).await {
+        let asked = if kind == coop_bot::KIND { self.request_coop_bot(host, seat).await } else { self.request_versus_bot(host, seat, kind, reaction_ms).await };
+        if let Err(err) = asked {
             warn!("{host} server bot refused: {err}");
             self.send_msg_to_addrs(&[host.to_string()], ServerMsg::Notice { text: err }).await;
         }
@@ -236,7 +262,7 @@ impl AppState {
         Self::guard_not_in_lobby(&rooms, addr)?;
         let l = rooms.iter_mut().find(|l| l.room_id() == room).ok_or("No lobby")?;
         let r = l.versus_pending.as_ref().ok_or("No reservation")?;
-        if r.created.elapsed() >= WAIT || ticket != r.ticket.to_string() || !l.is_host_addr(&r.host.to_string()) || l.players().len() != 1 {
+        if r.created.elapsed() >= r.wait || ticket != r.ticket.to_string() || !l.is_host_addr(&r.host.to_string()) || l.players().len() != 1 {
             return Err("Invalid or expired reservation".into());
         }
         let r = l.versus_pending.take().unwrap();
@@ -247,7 +273,7 @@ impl AppState {
             game.map_id = *[0, 3, 10].choose(&mut rand::thread_rng()).unwrap();
             l.update_settings(l.max_players(), game, l.mods());
         }
-        let name = filename(&r.kind)?.to_ascii_uppercase();
+        let name = if r.kind == coop_bot::KIND { coop_bot::NAME.to_owned() } else { filename(&r.kind)?.to_ascii_uppercase() };
         let peer = self.seat_member(l, addr, name, true, 1).await?;
         l.mark_versus_bot(&peer, r.seat, r.kind);
         Ok((l.clone(), peer))

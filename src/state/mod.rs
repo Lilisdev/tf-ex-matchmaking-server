@@ -3,6 +3,7 @@ pub mod broadcast;
 pub mod client;
 pub mod codes;
 pub mod connectivity;
+pub mod coop_bot;
 pub mod countdown;
 pub mod drain;
 pub mod end_game;
@@ -75,6 +76,7 @@ pub struct AppState {
     identity_keys: Arc<IdentityKeys>,
     online_bot: Option<Arc<online_bot::OnlineBotConfig>>,
     versus_bots: Option<Arc<versus_bot::VersusBots>>,
+    coop_bots: Option<Arc<coop_bot::CoopBots>>,
 }
 
 impl AppState {
@@ -97,6 +99,7 @@ impl AppState {
             identity_keys: Arc::new(IdentityKeys::in_memory()),
             online_bot: None,
             versus_bots: None,
+            coop_bots: None,
         }
     }
 
@@ -651,6 +654,7 @@ impl AppState {
             .is_report_enabled(self.reports.is_some())
             .is_spectator_hosted(is_spectator_hosted)
             .build();
+        final_lobby.offer_server_bots(self.coop_bot_offers());
 
         if is_spectator_hosted {
             final_lobby.add_spectator(Player::new(
@@ -1107,6 +1111,10 @@ impl AppState {
             .ok_or("Lobby not found".to_string())?;
 
         lobby.rematch(addr.to_string());
+        // The end of a co-op tower has no winner, so it opens no countdown, where the server's bot votes otherwise.
+        if lobby.is_coop() {
+            lobby.rematch_server_bots();
+        }
 
         Ok(lobby.room_id())
     }
