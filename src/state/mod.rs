@@ -72,6 +72,7 @@ pub struct AppState {
     min_client_version: Option<ExVersion>,
     ranking: Arc<dyn Ranking>,
     online_bot: Option<Arc<online_bot::OnlineBotConfig>>,
+    versus_bots: Option<Arc<versus_bot::VersusBots>>,
 }
 
 impl AppState {
@@ -92,7 +93,14 @@ impl AppState {
             min_client_version: None,
             ranking: Arc::new(NoRanking),
             online_bot: None,
+            versus_bots: None,
         }
+    }
+
+    /// Hyperfold: the bots this server runs in lobbies.
+    pub fn with_versus_bots(mut self, versus_bots: Option<versus_bot::VersusBots>) -> Self {
+        self.versus_bots = versus_bots.map(Arc::new);
+        self
     }
 
     /// Hyperfold: Quick Play bot matches wait for an online bot this config launches.

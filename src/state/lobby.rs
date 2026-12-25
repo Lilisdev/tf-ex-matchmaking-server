@@ -209,6 +209,11 @@ impl Lobby {
         self.kind
     }
 
+    #[cfg(test)]
+    pub fn set_kind(&mut self, kind: LobbyKind) {
+        self.kind = kind;
+    }
+
     pub fn join_code(&self) -> Option<String> {
         self.join_code.clone()
     }
@@ -1098,6 +1103,19 @@ impl Lobby {
         self.record_choice(addr, EndGameChoice::Rematch);
     }
 
+    /// The server's bots are always ready for a rematch: the people decide. True when a bot voted. Not in Quick Play,
+    /// whose online bot plays one match and leaves.
+    pub fn rematch_server_bots(&mut self) -> bool {
+        if self.kind == LobbyKind::QuickPlay {
+            return false;
+        }
+        let bots: Vec<String> = self.players.iter().filter(|p| p.server_bot).map(|p| p.addr.clone()).collect();
+        for addr in &bots {
+            self.record_choice(addr.clone(), EndGameChoice::Rematch);
+        }
+        !bots.is_empty()
+    }
+
     pub fn archer_select_choice(&mut self, addr: String) {
         self.record_choice(addr, EndGameChoice::Archer);
     }
@@ -1280,6 +1298,11 @@ impl Player {
 
     pub fn is_guest(&self) -> bool {
         self.local_index > 0
+    }
+
+    /// A bot the server runs (a device of its own).
+    pub fn is_server_bot(&self) -> bool {
+        self.server_bot
     }
 
     /// A lobby bot (AddBot or a Quick Play bot): a guest of its device named BOT.

@@ -8,6 +8,7 @@ use metrics::counter;
 use tracing::{info, warn};
 
 use crate::{
+    constants::HEAD_HUNTERS_MODE,
     msg::SeatStats,
     state::{
         lobby::LobbyKind,
@@ -79,7 +80,7 @@ impl AppState {
     ) {
         let addr_str = addr.to_string();
 
-        let (room_id, kind, seated, duration_secs, map_id, mode) = {
+        let (room_id, kind, seated, silent, duration_secs, map_id, mode) = {
             let lobbies = self.lobbies.lock().await;
 
             let Some(lobby) = lobbies.iter().find(|l| l.has_member(&addr_str)) else {
@@ -98,10 +99,20 @@ impl AppState {
                 return;
             }
 
+            // Hyperfold: a server bot does not know a Headhunters result for sure (tfbot-net, headhunters.rs) and sends
+            // none: the people's reports are enough, and its own would count for nothing.
+            let silent: Vec<String> = lobby
+                .players()
+                .iter()
+                .filter(|p| p.is_server_bot() && lobby.game_data().mode == HEAD_HUNTERS_MODE)
+                .map(|p| p.addr())
+                .collect();
+
             (
                 lobby.room_id(),
                 lobby.kind(),
                 seated,
+                silent,
                 lobby.match_duration_secs(),
                 lobby.game_data().map_id,
                 lobby.game_data().mode,
@@ -111,7 +122,13 @@ impl AppState {
         if !seated
             .iter()
             .any(|(_, seat_addr, _)| *seat_addr == addr_str)
+            || silent.contains(&addr_str)
         {
+            return;
+        }
+
+        // One report then ends the match: the same player's next one (no match is running any more) counts for nothing.
+        if !silent.is_empty() && duration_secs.is_none() {
             return;
         }
 
@@ -146,7 +163,7 @@ impl AppState {
                 tower,
             });
 
-            if entry.reports.len() >= seated.len() {
+            if entry.reports.len() >= seated.len() - silent.len() {
                 pending.remove(&room_id)
             } else {
                 None
