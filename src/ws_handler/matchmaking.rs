@@ -901,12 +901,12 @@ pub async fn handle_socket(
                             Err(err) => warn!("{} crown refused : {}", who, err),
                         }
                     }
-                    ClientMsg::ResumeLobby { room_id, room_peer_id } => {
-                        match cloned_state_recv.resume_lobby(ip, &room_id, &room_peer_id).await {
+                    ClientMsg::ResumeLobby { room_id, room_peer_id, in_lobby } => {
+                        match cloned_state_recv.resume_lobby(ip, &room_id, &room_peer_id, in_lobby).await {
                             Ok(lobby) => { let _ = cloned_state_recv.send_lobby_update(lobby.room_id()).await; }
                             Err(err) => {
                                 warn!("{} cannot go back to room {} : {}", who, room_id, err);
-                                let reason = "THE MATCH WENT ON WITHOUT YOU".to_string();
+                                let reason = if in_lobby { "YOU WERE AWAY TOO LONG" } else { "THE MATCH WENT ON WITHOUT YOU" }.to_string();
                                 let _ = send_task_in_rcv.send(Message::Item(ServerMsg::KickedFromLobby { reason })).await;
                             }
                         }
@@ -1035,7 +1035,7 @@ pub async fn handle_socket(
     state.exit_quick_play(ip).await;
     state.ranking().exit_ranked(&state, ip).await;
 
-    // In a match: its seat is kept, it may come back (a LeaveLobby has already emptied it otherwise).
+    // In a match, or in a lobby with others: its seat is kept, it may come back (a LeaveLobby has already emptied it otherwise).
     if state.keep_seat(ip).await {
         let _ = state.remove_connexion(ip).await;
         return;

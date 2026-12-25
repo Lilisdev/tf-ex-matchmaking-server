@@ -1,6 +1,8 @@
 //! Hyperfold (user, 24/12): a player whose connection drops in a match keeps its seat. The others wait; it comes back to
 //! the same match (`ResumeLobby`); from 15 s on, the players present may vote it out. With nobody but the server's
 //! bot there, the server waits one minute, then removes it.
+//! In a lobby with other people (a phone's page in the background) the seat is kept one minute, its archer unlocked:
+//! the match does not start without it, and the leader may still kick it.
 use std::{
     net::SocketAddr,
     time::{Duration, Instant},
@@ -16,11 +18,14 @@ use crate::{extensions::clients::ClientsExts, msg::ServerMsg};
 
 pub const VOTE_AFTER: Duration = Duration::from_secs(15);
 pub const ALONE_FOR: Duration = Duration::from_secs(60);
+pub const LOBBY_FOR: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone)]
 pub struct Away {
     pub addr: String,
     pub since: Instant,
+    /// Lost during the match, not in the lobby.
+    pub in_match: bool,
 }
 
 impl AppState {
@@ -33,16 +38,22 @@ impl AppState {
         if !known || lobby.kind() == LobbyKind::Ranked || !lobby.mark_away(&member) {
             return false;
         }
-        info!("Seat of {} kept in room {}", member, lobby.room_id());
+        let room = lobby.room_id();
+        let waiting_in_lobby = !lobby.in_game();
+        drop(lobbies);
+        info!("Seat of {} kept in room {}", member, room);
+        if waiting_in_lobby {
+            let _ = self.send_lobby_update(room).await;   // the others see its archer unlocked
+        }
         true
     }
 
     /// The same player, on a new connection, takes its seat back: same Steam account or player id, and the peer id only
     /// the devices of that lobby know.
-    pub async fn resume_lobby(&self, addr: SocketAddr, room_id: &str, room_peer_id: &str) -> Result<Lobby, String> {
+    pub async fn resume_lobby(&self, addr: SocketAddr, room_id: &str, room_peer_id: &str, in_lobby: bool) -> Result<Lobby, String> {
         let mut lobbies = self.lobbies.lock().await;
         let mut clients = self.clients.lock().await;
-        let lobby = lobbies.iter_mut().find(|l| l.room_id() == room_id && l.in_game()).ok_or("The match is over")?;
+        let lobby = lobbies.iter_mut().find(|l| l.room_id() == room_id && l.in_game() != in_lobby).ok_or("Over, or started")?;
         let old = lobby.addr_of_person(room_peer_id).ok_or("The seat is gone")?;
         let is = |key: &(SocketAddr, Option<SocketAddr>), a: &str| key.0.to_string() == a || key.1.is_some_and(|x| x.to_string() == a);
         let new = addr.to_string();
@@ -107,12 +118,16 @@ impl AppState {
         for old in away.into_iter().filter(|a| *a != addr.to_string()) {
             let Ok(at) = old.parse::<SocketAddr>() else { continue };
             if self.clients.get_client(at).await.and_then(|c| c.player_id).as_deref() == Some(id.as_str()) {
+                let room = self.lobbies.lock().await.iter().find(|l| l.has_member(&old)).map(|l| l.room_id());
                 self.remove_away(&old).await;
+                if let Some(room) = room {
+                    let _ = self.send_lobby_update(room).await;   // those who wait are told
+                }
             }
         }
     }
 
-    async fn remove_away(&self, addr: &str) {
+    pub(super) async fn remove_away(&self, addr: &str) {
         let Ok(at) = addr.parse::<SocketAddr>() else { return };
         let _ = Box::pin(self.remove_from_lobby(at, Departure::Disconnected)).await;
         // A player voted out may still be connected: only a client without a connection goes.
@@ -161,6 +176,14 @@ mod tests {
         state.lobbies.lock().await.first().map_or(0, |l| l.players().len())
     }
 
+    /// As `playing`, still in the lobby.
+    async fn waiting(n: u8) -> (AppState, Vec<SocketAddr>, String) {
+        let (state, addrs, room) = playing(n).await;
+        state.lobbies.lock().await[0].set_in_game(false);
+        state.lobbies.lock().await[0].set_all_ready();
+        (state, addrs, room)
+    }
+
     async fn older(state: &AppState, secs: u64) {
         state.lobbies.lock().await[0].age_away(Duration::from_secs(secs));
     }
@@ -174,7 +197,7 @@ mod tests {
         state.away_tick().await;
         assert_eq!(seated(&state).await, 2, "somebody waits: no limit but the vote");
         let new = connect(&state, 9, "steam:1").await;
-        let lobby = state.resume_lobby(new, &room, &id).await.unwrap();
+        let lobby = state.resume_lobby(new, &room, &id, false).await.unwrap();
         let player = lobby.players().iter().find(|p| p.room_peer_id() == id).unwrap().clone();
         assert_eq!(player.addr(), new.to_string());
         assert!(lobby.away_addrs().is_empty());
@@ -188,10 +211,10 @@ mod tests {
         let id = peer(&state, a[1]).await;
         state.keep_seat(a[1]).await;
         let other = connect(&state, 9, "steam:7").await;
-        assert!(state.resume_lobby(other, &room, &id).await.is_err());
+        assert!(state.resume_lobby(other, &room, &id, false).await.is_err());
         let same = connect(&state, 8, "steam:1").await;
-        assert!(state.resume_lobby(same, &room, "not-its-peer").await.is_err());
-        assert!(state.resume_lobby(same, &room, &id).await.is_ok());
+        assert!(state.resume_lobby(same, &room, "not-its-peer", false).await.is_err());
+        assert!(state.resume_lobby(same, &room, &id, false).await.is_ok());
     }
 
     #[tokio::test]
@@ -222,10 +245,68 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn outside_a_match_a_lost_player_leaves_as_before() {
-        let (state, a, _) = playing(2).await;
-        state.lobbies.lock().await[0].set_in_game(false);
+    async fn in_a_lobby_the_seat_is_kept_a_minute_and_unlocked() {
+        let (state, a, room) = waiting(2).await;
+        let id = peer(&state, a[1]).await;
+        assert!(state.keep_seat(a[1]).await);
+        let ready: Vec<bool> = state.lobbies.lock().await[0].players().iter().map(|p| p.ready()).collect();
+        assert_eq!(ready, vec![true, false], "only the lost one is unlocked");
+        assert_eq!(state.start_lobby(a[0]).await.unwrap_err(), "Waiting for a player to come back");
+        older(&state, 50).await;
+        state.away_tick().await;
+        assert_eq!(seated(&state).await, 2);
+        let new = connect(&state, 9, "steam:1").await;
+        assert!(state.resume_lobby(new, &room, &id, false).await.is_err(), "there is no match to go back to");
+        let lobby = state.resume_lobby(new, &room, &id, true).await.unwrap();
+        assert!(lobby.away_addrs().is_empty());
+        assert_eq!(lobby.players().iter().find(|p| p.room_peer_id() == id).unwrap().addr(), new.to_string());
+    }
+
+    #[tokio::test]
+    async fn in_a_lobby_nobody_waits_longer_than_a_minute() {
+        let (state, a, _) = waiting(2).await;
+        state.keep_seat(a[1]).await;
+        older(&state, 61).await;
+        state.away_tick().await;
+        assert_eq!(seated(&state).await, 1);
+        assert!(state.clients.get_client(a[1]).await.is_none());
+    }
+
+    #[tokio::test]
+    async fn the_leader_comes_back_as_the_leader() {
+        let (state, a, room) = waiting(2).await;
+        let id = peer(&state, a[0]).await;
+        assert!(state.keep_seat(a[0]).await);
+        let new = connect(&state, 9, "steam:0").await;
+        let lobby = state.resume_lobby(new, &room, &id, true).await.unwrap();
+        assert!(lobby.is_host_addr(&new.to_string()));
+    }
+
+    #[tokio::test]
+    async fn alone_in_a_lobby_or_in_quick_play_a_lost_player_leaves_as_before() {
+        let (state, a, _) = waiting(1).await;
+        assert!(!state.keep_seat(a[0]).await, "its page makes the lobby again");
+        let (state, a, _) = waiting(2).await;
+        state.lobbies.lock().await[0].set_quick_play_kind();
         assert!(!state.keep_seat(a[1]).await);
+    }
+
+    #[tokio::test]
+    async fn the_leader_kicks_a_player_who_is_away() {
+        let (state, a, _) = waiting(2).await;
+        state.keep_seat(a[1]).await;
+        state.kick_seat(a[0], 1).await.unwrap();
+        assert_eq!(seated(&state).await, 1);
+        assert!(state.clients.get_client(a[1]).await.is_none(), "nothing is left of its old connection");
+    }
+
+    #[tokio::test]
+    async fn lost_in_a_match_that_ended_it_does_not_wait_in_the_lobby() {
+        let (state, a, _) = playing(2).await;
+        state.keep_seat(a[1]).await;
+        state.lobbies.lock().await[0].set_in_game(false);
+        state.away_tick().await;
+        assert_eq!(seated(&state).await, 1);
     }
 
     #[tokio::test]
@@ -233,7 +314,11 @@ mod tests {
         let (state, a, _) = playing(2).await;
         state.keep_seat(a[1]).await;
         let new = connect(&state, 9, "steam:1").await;
+        let (sender, mut told) = tokio::sync::mpsc::channel(8);
+        state.connections.lock().await.insert(a[0], sender);
         state.release_away_of(new).await;
         assert_eq!(seated(&state).await, 1);
+        let Ok(axum_typed_websockets::Message::Item(ServerMsg::LobbyUpdate { lobby })) = told.try_recv() else { panic!("the one who waits is not told") };
+        assert_eq!(lobby.players().len(), 1);
     }
 }

@@ -750,13 +750,21 @@ impl Lobby {
         };
     }
 
-    /// A player of the match being played lost the connection. False: nothing to keep (a spectator, a bot, no match).
+    /// A player lost the connection. False: nothing to keep (a spectator, a bot; in a lobby: nobody else, Quick Play, a series).
     pub fn mark_away(&mut self, addr: &str) -> bool {
-        if !self.in_game || !self.players.iter().any(|p| p.addr == addr && !p.server_bot) {
+        if !self.players.iter().any(|p| p.addr == addr && !p.server_bot) {
             return false;
         }
+        if !self.in_game {
+            let shared = matches!(self.kind, LobbyKind::Standard | LobbyKind::Private) && self.series.is_none()
+                && self.players.iter().any(|p| p.addr != addr && !p.server_bot);
+            if !shared {
+                return false;
+            }
+            self.players.iter_mut().filter(|p| p.addr == addr).for_each(|p| p.ready = false);
+        }
         if !self.away.iter().any(|a| a.addr == addr) {
-            self.away.push(super::away::Away { addr: addr.to_string(), since: Instant::now() });
+            self.away.push(super::away::Away { addr: addr.to_string(), since: Instant::now(), in_match: self.in_game });
         }
         true
     }
@@ -825,11 +833,18 @@ impl Lobby {
         Ok(votes * 2 > voters.len())
     }
 
-    /// Lost players nobody waits for: the match is over, or nobody else has been there for a minute.
+    /// Lost players nobody waits for: their match is over, or nobody else has been there for a minute; in a lobby, a minute.
     pub fn no_longer_awaited(&self) -> Vec<String> {
         let alone = self.present().is_empty();
-        self.away.iter().filter(|a| !self.in_game || (alone && a.since.elapsed() >= super::away::ALONE_FOR)).map(|a| a.addr.clone()).collect()
+        self.away.iter().filter(|a| if a.in_match {
+            !self.in_game || (alone && a.since.elapsed() >= super::away::ALONE_FOR)
+        } else {
+            a.since.elapsed() >= super::away::LOBBY_FOR
+        }).map(|a| a.addr.clone()).collect()
     }
+
+    #[cfg(test)]
+    pub fn set_quick_play_kind(&mut self) { self.kind = LobbyKind::QuickPlay; }
 
     #[cfg(test)]
     pub fn age_away(&mut self, by: std::time::Duration) {

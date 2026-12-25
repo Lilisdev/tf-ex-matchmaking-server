@@ -181,6 +181,7 @@ impl AppState {
         let target_addr: SocketAddr = target.parse().map_err(|_| "Bad seat address".to_string())?;
         info!("{} kicks seat {} ({})", addr, seat, target);
         let room_ids = self.remove_from_lobby(target_addr, Departure::Left).await?;
+        self.remove_away(&target).await;   // no connection any more: its client goes too
         self.send_msg_to_addrs(
             &[target],
             ServerMsg::KickedFromLobby { reason: KICKED_BY_HOST_REASON.to_string() },

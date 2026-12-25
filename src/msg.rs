@@ -236,6 +236,9 @@ pub enum ClientMsg {
     ResumeLobby {
         room_id: String,
         room_peer_id: String,
+        /// It was in the lobby, not in its match.
+        #[serde(default)]
+        in_lobby: bool,
     },
     /// Hyperfold: vote to remove a player who does not come back to the match.
     VoteOut {

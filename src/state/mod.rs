@@ -952,6 +952,10 @@ impl AppState {
             return Err("Waiting for another player".to_string());
         }
 
+        if !lobby.away_addrs().is_empty() {
+            return Err("Waiting for a player to come back".to_string());
+        }
+
         if lobby.is_checking_connections() {
             return Err("Connections are still being checked".to_string());
         }
