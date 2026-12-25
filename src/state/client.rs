@@ -13,6 +13,8 @@ pub struct Client {
     pub last_leaderboard_request: Option<Instant>,
     pub last_profile_request: Option<Instant>,
     pub player_id: Option<String>,
+    /// Hyperfold: drawn by its page, told to nobody: with it that page alone takes its seat back (SetResumeKey).
+    pub resume_key: Option<String>,
 }
 
 impl Client {
@@ -27,6 +29,7 @@ impl Client {
             last_leaderboard_request: None,
             last_profile_request: None,
             player_id: None,
+            resume_key: None,
         }
     }
 
