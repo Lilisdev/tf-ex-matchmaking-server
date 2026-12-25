@@ -1,11 +1,62 @@
 //! Opt-in unranked duels. No client-supplied path, command, address or download.
 use super::{lobby::{Lobby, LobbyKind}, AppState};
-use std::{net::SocketAddr, path::PathBuf, process::Stdio, time::{Duration, Instant}};
+use std::{net::SocketAddr, path::PathBuf, process::Stdio, sync::Arc, time::{Duration, Instant}};
 use tokio::{process::Command, sync::Semaphore};
+use tracing::{info, warn};
 use uuid::Uuid;
 
-static CAPACITY: Semaphore = Semaphore::const_new(2);
+use crate::{constants::HEAD_HUNTERS_MODE, msg::ServerMsg};
+
+/// Bots this server runs at once.
+const PLACES: usize = 2;
 const WAIT: Duration = Duration::from_secs(20);
+/// How long a bot keeps its seat, and its place on the server, without a match (`VS_BOT_IDLE_SECS`).
+const DEFAULT_IDLE: Duration = Duration::from_secs(300);
+
+pub const NO_PLACE: &str = "All server bots are busy, try again later";
+
+/// The bots this server runs in lobbies (`VS_BOT_ROOT`).
+#[derive(Debug)]
+pub struct VersusBots {
+    root: PathBuf,
+    places: Arc<Semaphore>,
+    idle: Duration,
+}
+
+impl VersusBots {
+    pub fn from_env() -> Option<Self> {
+        let root = std::env::var_os("VS_BOT_ROOT").map(PathBuf::from)?;
+        Some(Self::new(root, PLACES, idle_limit(std::env::var("VS_BOT_IDLE_SECS").ok().as_deref())))
+    }
+
+    fn new(root: PathBuf, places: usize, idle: Duration) -> Self {
+        Self { root, places: Arc::new(Semaphore::new(places)), idle }
+    }
+}
+
+fn idle_limit(secs: Option<&str>) -> Duration {
+    secs.and_then(|s| s.trim().parse().ok()).filter(|s| *s > 0).map_or(DEFAULT_IDLE, Duration::from_secs)
+}
+
+fn idle_notice(idle: Duration) -> String {
+    match idle.as_secs() {
+        s if s >= 60 => format!("Server bot left, {} min without a match", s / 60),
+        s => format!("Server bot left, {s} s without a match"),
+    }
+}
+
+const LAST_MAN_STANDING_MODE: i32 = 3;
+/// Variants that only change what is drawn (tfbot-net, lobby.rs `DRAWN_VARIANTS`: the same list).
+const DRAWN_VARIANTS: [&str; 5] = ["SECRET ARROWS", "SHOW DODGE COOLDOWN", "SHOW TREASURE SPAWNS", "BIG HEADS", "STEALTH ARCHERS"];
+/// The 1v1 tournament rules: the bot's engine plays the two together only.
+const TOURNAMENT_VARIANTS: [&str; 2] = ["NO AUTOBALANCE", "SYMMETRICAL TREASURE"];
+
+/// The first of these variants the bot cannot play.
+fn unplayable_variant(variants: &[String]) -> Option<&str> {
+    let on = |name: &str| variants.iter().any(|v| v == name);
+    let tournament = TOURNAMENT_VARIANTS.iter().all(|t| on(t));
+    variants.iter().map(String::as_str).find(|v| !DRAWN_VARIANTS.contains(v) && !(tournament && TOURNAMENT_VARIANTS.contains(v)))
+}
 
 #[derive(Clone)]
 pub(super) struct Reservation {
@@ -38,11 +89,14 @@ fn reserve(lobby: &mut Lobby, host: SocketAddr, seat: usize, kind: &str) -> Resu
     if !lobby.is_host_addr(&host.to_string()) || !matches!(lobby.kind(), LobbyKind::Standard | LobbyKind::Private)
         || lobby.in_game() || lobby.is_series_lobby() || lobby.versus_busy() || lobby.players().len() != 1
         || seat >= lobby.max_players() || lobby.closed_seats().contains(&seat) || lobby.addr_on_seat(seat).is_some() {
-        return Err("An open seat in an idle solo-hosted Versus lobby is required".into());
+        return Err("A server bot needs an open seat and one player".into());
     }
     let game = lobby.game_data();
-    if game.mode != 3 || game.map_id < -1 || !game.variants.is_empty() || lobby.mods().iter().any(|m| m.name() == super::WIDER_SET_MOD_NAME && m.data().get("IsWide").is_some_and(|v| v.eq_ignore_ascii_case("true"))) {
-        return Err("Choose a standard Last Man Standing tower without variants".into());
+    if let Some(variant) = unplayable_variant(&game.variants) {
+        return Err(format!("Server bots cannot play {variant}"));
+    }
+    if !matches!(game.mode, LAST_MAN_STANDING_MODE | HEAD_HUNTERS_MODE) || game.map_id < -1 || lobby.mods().iter().any(|m| m.name() == super::WIDER_SET_MOD_NAME && m.data().get("IsWide").is_some_and(|v| v.eq_ignore_ascii_case("true"))) {
+        return Err("Server bots play Last Man Standing or Headhunters".into());
     }
     let ticket = Uuid::new_v4();
     lobby.versus_pending = Some(Reservation { ticket, seat, host, kind: kind.into(), created: Instant::now() });
@@ -51,10 +105,11 @@ fn reserve(lobby: &mut Lobby, host: SocketAddr, seat: usize, kind: &str) -> Resu
 impl AppState {
     pub async fn request_versus_bot(&self, host: SocketAddr, seat: usize, kind: &str) -> Result<(), String> {
         if self.is_draining() { return Err("Server restarting".into()); }
-        let root = PathBuf::from(std::env::var_os("VS_BOT_ROOT").ok_or("Server bots disabled")?);
+        let bots = self.versus_bots.clone().ok_or("Server bots disabled")?;
+        let root = bots.root.clone();
         let bot = root.join("bots").join(format!("{}.tfbot", filename(kind)?));
         if !root.is_absolute() || !root.join("game/Content").is_dir() || !bot.is_file() { return Err("Bot unavailable".into()); }
-        let permit = CAPACITY.try_acquire().map_err(|_| "All server bots busy")?;
+        let place = bots.places.clone().try_acquire_owned().map_err(|_| NO_PLACE)?;
         let mut lobbies = self.lobbies.lock().await;
         let lobby = lobbies.iter_mut().find(|l| l.is_host_addr(&host.to_string())).ok_or("Only the host can add bots")?;
         let ticket = reserve(lobby, host, seat, kind)?;
@@ -64,20 +119,21 @@ impl AppState {
             .current_dir(&root).env_clear().env("VS_BOT_TICKET", ticket.to_string())
             .args(["--join-room", &room, "--server", &format!("ws://127.0.0.1:{port}"), "--bot"]).arg(bot)
             .arg("--game-dir").arg(root.join("game"))
-            .args(["--site", "hyperfold", "--start", "lobby", "--archer", "1", "--duration-secs", "3600"])
+            .args(["--site", "hyperfold", "--start", "lobby", "--archer", "1", "--duration-secs", "86400"])
             .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).kill_on_drop(true).spawn();
         let mut child = launch.map_err(|_| { lobby.versus_pending = None; "Could not start server bot" })?;
         let state = self.clone();
         tokio::spawn(async move {
-            let _slot = permit;
             let mut peer = None;
+            let mut idle_since = Instant::now();
+            let mut given_back: Option<Vec<String>> = None;
             loop {
                 tokio::select! {
                     _ = child.wait() => break,
                     _ = tokio::time::sleep(Duration::from_millis(500)) => {}
                 }
-                let rooms = state.lobbies.lock().await;
-                let Some(l) = rooms.iter().find(|l| l.room_id() == room) else { break };
+                let mut rooms = state.lobbies.lock().await;
+                let Some(l) = rooms.iter_mut().find(|l| l.room_id() == room) else { break };
                 if let Some(r) = &l.versus_pending {
                     if r.ticket == ticket && r.created.elapsed() < WAIT { continue; }
                     break;
@@ -85,15 +141,42 @@ impl AppState {
                 // Not the host's address: a player who lost the connection comes back with another one.
                 if !l.versus_busy() || !l.has_people() { break; }
                 let Some(addr) = l.addr_on_seat(seat) else { break };
+                if peer.is_none() { idle_since = Instant::now(); }
                 if peer.get_or_insert(addr.clone()) != &addr { break; }
+                // Never during a match. The seat goes under the same lock, so no match can start on it meanwhile.
+                if l.in_game() {
+                    idle_since = Instant::now();
+                } else if idle_since.elapsed() >= bots.idle {
+                    l.remove_player_or_spectator(addr.clone());
+                    given_back = Some(l.players().iter().map(|p| p.addr()).collect());
+                    let mut clients = state.clients.lock().await;
+                    if let Some((_, client)) = clients.iter_mut().find(|((ipv4, _), _)| ipv4.to_string() == addr) {
+                        client.room = None;
+                    }
+                    break;
+                }
             }
             let _ = child.kill().await;
+            drop(place);
+            if let Some(people) = given_back {
+                info!("Server bot of room {room} left: no match for {} s", bots.idle.as_secs());
+                let _ = state.send_lobby_update(room.clone()).await;
+                state.send_msg_to_addrs(&people, ServerMsg::Notice { text: idle_notice(bots.idle) }).await;
+            }
             let mut rooms = state.lobbies.lock().await;
             if let Some(l) = rooms.iter_mut().find(|l| l.room_id() == room) {
                 if l.versus_pending.as_ref().is_some_and(|r| r.ticket == ticket) { l.versus_pending = None; }
             }
         });
         Ok(())
+    }
+
+    /// The host's request; a refusal is shown to it in the lobby.
+    pub async fn add_server_bot(&self, host: SocketAddr, seat: usize, kind: &str) {
+        if let Err(err) = self.request_versus_bot(host, seat, kind).await {
+            warn!("{host} server bot refused: {err}");
+            self.send_msg_to_addrs(&[host.to_string()], ServerMsg::Notice { text: err }).await;
+        }
     }
 
     pub async fn join_versus_bot(&self, room: &str, addr: SocketAddr, ticket: &str) -> Result<(Lobby,String), String> {
@@ -143,13 +226,13 @@ mod tests {
             let l = &mut rooms[0];
             let mut game = l.game_data();
             game.map_id = 10;
-            game.mode = 4;
+            game.mode = 5;
             l.update_settings(4, game.clone(), vec![]);
             assert!(reserve(l, host, 1, "lili.warden").is_err());
             game.mode = 3;
-            game.variants.push("custom".into());
+            game.variants = vec!["BIG HEADS".into(), "MAX ARROWS".into()];
             l.update_settings(4, game.clone(), vec![]);
-            assert!(reserve(l, host, 1, "lili.warden").is_err());
+            assert!(reserve(l, host, 1, "lili.warden").unwrap_err().contains("MAX ARROWS"));
             game.variants.clear();
             l.update_settings(4, game, vec![]);
             l.set_seat_closed(1, true).unwrap();
@@ -167,6 +250,121 @@ mod tests {
         assert_eq!(l.players().len(), 1);
         l.remove_player_or_spectator(host.to_string());
         assert!(!l.versus_busy());
+    }
+
+    #[test]
+    fn idle_limit_from_the_environment() {
+        assert_eq!(idle_limit(None), Duration::from_secs(300));
+        assert_eq!(idle_limit(Some(" 45 ")), Duration::from_secs(45));
+        assert_eq!(idle_limit(Some("0")), Duration::from_secs(300), "never a bot that leaves at once");
+        assert_eq!(idle_limit(Some("soon")), Duration::from_secs(300));
+        assert_eq!(idle_notice(DEFAULT_IDLE), "Server bot left, 5 min without a match");
+    }
+
+    /// A server folder whose bot only writes its ticket down and waits.
+    fn fake_root() -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("vs-bot-{}", Uuid::new_v4()));
+        for dir in ["game/Content", "bots", "target/release"] { std::fs::create_dir_all(root.join(dir)).unwrap(); }
+        std::fs::write(root.join("bots/warden.tfbot"), "").unwrap();
+        let bin = root.join("target/release/tfbot-net");
+        std::fs::write(&bin, "#!/bin/sh\necho \"$VS_BOT_TICKET\" > ticket.tmp && mv ticket.tmp \"$2.ticket\"\nexec sleep 60\n").unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o700)).unwrap();
+        root
+    }
+
+    fn texts(receiver: &mut tokio::sync::mpsc::Receiver<axum_typed_websockets::Message<ServerMsg>>) -> Vec<String> {
+        std::iter::from_fn(|| receiver.try_recv().ok()).filter_map(|m| match m {
+            axum_typed_websockets::Message::Item(ServerMsg::Notice { text }) => Some(text),
+            axum_typed_websockets::Message::Item(ServerMsg::LobbyUpdate { lobby }) => Some(format!("{} seated", lobby.players().len())),
+            _ => None,
+        }).collect()
+    }
+
+    #[tokio::test]
+    async fn an_idle_server_bot_gives_its_place_back_and_never_during_a_match() {
+        let (first, second) = (test_addr(1), test_addr(2));
+        let bot = "127.0.0.1:38007".parse().unwrap();
+        let root = fake_root();
+        let mut state = state_with_clients(&[first, second, bot]).await;
+        state.versus_bots = Some(Arc::new(VersusBots::new(root.clone(), 1, Duration::from_secs(2))));
+        let places = || state.versus_bots.as_ref().unwrap().places.available_permits();
+        let mut inbox = vec![];
+        for (addr, name) in [(first, "one"), (second, "two")] {
+            state.add_lobby(&mut lobby_payload(LobbyKind::Standard, name), addr, 1).await.unwrap();
+            let (sender, receiver) = tokio::sync::mpsc::channel(64);
+            state.add_connexion(addr, sender).await.unwrap();
+            inbox.push(receiver);
+        }
+        let room = state.room_id_for(first).await.unwrap();
+        // A program just written may be "busy" while another test forks.
+        for _ in 0..20 {
+            if state.request_versus_bot(first, 1, "lili.warden").await.is_ok() { break; }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert_eq!(places(), 0);
+        let ticket = root.join(format!("{room}.ticket"));
+        for _ in 0..100 {
+            if ticket.exists() { break; }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        state.join_versus_bot(&room, bot, std::fs::read_to_string(&ticket).unwrap().trim()).await.unwrap();
+        state.lobbies.lock().await[0].set_in_game(true);
+
+        // The only place is taken: the other host reads why.
+        state.add_server_bot(second, 1, "lili.warden").await;
+        assert_eq!(texts(&mut inbox[1]), [NO_PLACE]);
+
+        let seated = || async { state.lobbies.lock().await[0].players().len() };
+        tokio::time::sleep(Duration::from_millis(3500)).await;
+        assert_eq!((seated().await, places()), (2, 0), "a match longer than the limit");
+        texts(&mut inbox[0]);
+        state.lobbies.lock().await[0].set_in_game(false);
+        tokio::time::sleep(Duration::from_millis(900)).await;
+        assert_eq!((seated().await, places()), (2, 0), "the seat is kept between two matches");
+        tokio::time::sleep(Duration::from_millis(3000)).await;
+        assert_eq!((seated().await, places()), (1, 1));
+        assert_eq!(texts(&mut inbox[0]), ["1 seated", "Server bot left, 2 s without a match"]);
+        assert!(!state.lobbies.lock().await[0].versus_busy(), "the host may ask for a bot again");
+        assert!(state.clients.lock().await[&(bot, None)].room.is_none());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn variants_a_server_bot_can_play() {
+        let first = |v: &[&str]| unplayable_variant(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>()).map(str::to_owned);
+        assert_eq!(first(&[]), None);
+        assert_eq!(first(&DRAWN_VARIANTS), None);
+        assert_eq!(first(&["SYMMETRICAL TREASURE", "BIG HEADS", "NO AUTOBALANCE"]), None);
+        assert_eq!(first(&["NO AUTOBALANCE"]).as_deref(), Some("NO AUTOBALANCE"));
+        assert_eq!(first(&["BIG HEADS", "SUDDEN DEATH"]).as_deref(), Some("SUDDEN DEATH"));
+    }
+
+    #[tokio::test]
+    async fn a_server_bot_sits_in_headhunters_and_only_in_a_duel() {
+        let (host, guest) = (test_addr(1), test_addr(2));
+        let bot = "127.0.0.1:38006".parse().unwrap();
+        let state = state_with_clients(&[host, guest, bot]).await;
+        let mut lobby = lobby_payload(LobbyKind::Standard, "vs");
+        let room = state.add_lobby(&mut lobby, host, 1).await.unwrap().room_id();
+        let ticket = {
+            let mut rooms = state.lobbies.lock().await;
+            let l = &mut rooms[0];
+            let mut game = l.game_data();
+            (game.mode, game.map_id, game.variants) = (HEAD_HUNTERS_MODE, 3, vec!["BIG HEADS".into()]);
+            l.update_settings(4, game, vec![]);
+            reserve(l, host, 1, "lili.oracle").unwrap().to_string()
+        };
+        let (l, _) = state.join_versus_bot(&room, bot, &ticket).await.unwrap();
+        assert_eq!((l.game_data().mode, l.game_data().map_id, l.players().len()), (HEAD_HUNTERS_MODE, 3, 2));
+        assert!(state.join_lobby(room, guest, "GUEST".into(), true, 1).await.is_err());
+        // Two people already: a third archer is not something the bot's engine plays.
+        let other = state_with_clients(&[host, guest]).await;
+        let mut lobby = lobby_payload(LobbyKind::Standard, "three");
+        let room = other.add_lobby(&mut lobby, host, 1).await.unwrap().room_id();
+        other.lobbies.lock().await[0].update_settings(4, l.game_data(), vec![]);
+        other.join_lobby(room, guest, "GUEST".into(), true, 1).await.unwrap();
+        assert!(reserve(&mut other.lobbies.lock().await[0], host, 2, "lili.oracle").is_err());
     }
 
     #[tokio::test]

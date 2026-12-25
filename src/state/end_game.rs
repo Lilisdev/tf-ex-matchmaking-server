@@ -35,7 +35,7 @@ impl AppState {
             return;
         };
 
-        let choice_secs = {
+        let (choice_secs, bot_voted) = {
             let mut lobbies = self.lobbies.lock().await;
 
             match lobbies.iter_mut().find(|l| l.room_id() == room_id) {
@@ -47,15 +47,20 @@ impl AppState {
                         histogram!(telemetry::MATCH_DURATION_SECONDS).record(secs);
                     }
 
-                    if lobby.kind() == LobbyKind::Ranked {
+                    let secs = if lobby.kind() == LobbyKind::Ranked {
                         RANKED_END_GAME_CHOICE_SECONDS
                     } else {
                         END_GAME_CHOICE_SECONDS
-                    }
+                    };
+                    (secs, lobby.rematch_server_bots())
                 }
-                None => END_GAME_CHOICE_SECONDS,
+                None => (END_GAME_CHOICE_SECONDS, false),
             }
         };
+
+        if bot_voted {
+            let _ = self.send_lobby_update(room_id.clone()).await;
+        }
 
         info!(
             "End game choice window open for room {} ({}s)",
@@ -194,6 +199,93 @@ impl AppState {
 
             self.send_msg_to_lobby(remaining.clone(), ServerMsg::ArcherSelectLobby {})
                 .await;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        constants::HEAD_HUNTERS_MODE,
+        state::{lobby::GameData, test_support::*},
+    };
+    use std::net::SocketAddr;
+
+    /// A host and a server bot at the end of their match.
+    async fn against_a_server_bot(kind: LobbyKind) -> (AppState, SocketAddr, SocketAddr, String) {
+        let (host, bot) = (test_addr(1), test_addr(2));
+        let state = state_with_clients(&[host, bot]).await;
+        let room = state.add_lobby(&mut lobby_payload(LobbyKind::Standard, "vs"), host, 1).await.unwrap().room_id();
+        let (_, peer) = state.join_lobby(room.clone(), bot, "WARDEN".into(), true, 1).await.unwrap();
+        {
+            let mut lobbies = state.lobbies.lock().await;
+            lobbies[0].mark_versus_bot(&peer, 1, "lili.warden".into());
+            lobbies[0].set_kind(kind);
+            lobbies[0].initialize_end_game_choice();
+            lobbies[0].set_in_game(true);
+        }
+        (state, host, bot, room)
+    }
+
+    #[tokio::test]
+    async fn a_server_bot_votes_the_rematch_and_the_host_decides() {
+        let (state, host, bot, room) = against_a_server_bot(LobbyKind::Standard).await;
+        state.start_end_game_countdown(room.clone()).await;
+        let votes = state.lobbies.lock().await[0].live_end_game_votes();
+        assert_eq!(votes.iter().map(|v| (v.addr.clone(), v.choice.clone())).collect::<Vec<_>>(), [(bot.to_string(), EndGameChoice::Rematch)]);
+        state.end_game_action(room.clone()).await;
+        assert!(state.countdowns.end_game.lock().await.contains_key(&room), "the bot alone decides nothing");
+        state.rematch_lobby(host).await.unwrap();
+        state.end_game_action(room.clone()).await;
+        assert!(state.lobbies.lock().await[0].in_game(), "the rematch starts at the host's vote");
+        assert!(!state.countdowns.end_game.lock().await.contains_key(&room));
+
+        let (state, host, _, room) = against_a_server_bot(LobbyKind::Private).await;
+        state.start_end_game_countdown(room.clone()).await;
+        state.archer_select_choice_lobby(host).await.unwrap();
+        state.end_game_action(room).await;
+        assert!(!state.lobbies.lock().await[0].in_game(), "the host's ARCHER SELECT wins");
+    }
+
+    #[tokio::test]
+    async fn the_quick_play_bot_leaves_and_votes_nothing() {
+        let (state, _, _, room) = against_a_server_bot(LobbyKind::QuickPlay).await;
+        state.start_end_game_countdown(room).await;
+        assert!(state.lobbies.lock().await[0].live_end_game_votes().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_headhunters_result_does_not_wait_for_the_server_bot() {
+        for (mode, waits) in [(HEAD_HUNTERS_MODE, false), (3, true)] {
+            let ranking = std::sync::Arc::new(crate::quickplay_ranking::QuickPlayRanking::in_memory());
+            let (state, host, bot, room) = against_a_server_bot(LobbyKind::QuickPlay).await;
+            let state = state.with_ranking(ranking.clone());
+            state.identify_client(host, "hf:LILI#14a67b".into(), "LILI".into()).await.unwrap();
+            state.identify_client(bot, "local:tfbot-0123456789abcdef".into(), "WARDEN".into()).await.unwrap();
+            {
+                let mut lobbies = state.lobbies.lock().await;
+                let game = GameData { mode, ..lobbies[0].game_data() };
+                lobbies[0].update_settings(2, game, vec![]);
+            }
+            let rated = || ranking.rating_of("hf:LILI#14a67b").map_or(0, |r| r.matches);
+            if !waits {
+                state.handle_match_report(bot, 1, None, None, None, None, None).await;
+                assert_eq!(rated(), 0, "what the bot believes is not a result");
+            }
+            state.handle_match_report(host, 0, None, None, None, None, None).await;
+            assert_eq!(rated(), u32::from(!waits), "mode {mode}");
+            state.start_end_game_countdown(room).await;
+            state.handle_match_report(host, 0, None, None, None, None, None).await;
+            assert_eq!(rated(), u32::from(!waits), "mode {mode}: a match is rated once");
+            if waits {
+                state.handle_match_report(bot, 0, None, None, None, None, None).await;
+                assert_eq!(rated(), 1, "Last Man Standing: both reports, as before");
+            } else {
+                let human = ranking.rating_of("hf:LILI#14a67b").unwrap();
+                let bot = ranking.rating_of("local:tfbot-0123456789abcdef").unwrap();
+                assert_eq!((human.wins, bot.matches, bot.wins), (1, 1, 0));
+            }
         }
     }
 }

@@ -169,7 +169,8 @@ pub async fn run(ranking: Arc<dyn Ranking>) {
             .with_relay(relay)
             .with_reports(reports)
             .with_min_client_version(min_client_version)
-            .with_online_bot(online_bot),
+            .with_online_bot(online_bot)
+            .with_versus_bots(state::versus_bot::VersusBots::from_env()),
     );
 
     let metrics_port = std::env::var("METRICS_PORT")

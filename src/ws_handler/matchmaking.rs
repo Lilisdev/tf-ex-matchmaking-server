@@ -837,9 +837,7 @@ pub async fn handle_socket(
                         }
                     }
                     ClientMsg::AddServerBot { seat, bot } => {
-                        if let Err(err) = cloned_state_recv.request_versus_bot(ip, seat, &bot).await {
-                            warn!("{} server bot refused: {}", who, err);
-                        }
+                        cloned_state_recv.add_server_bot(ip, seat, &bot).await;
                     }
                     ClientMsg::AddBot { seat, bot } => {
                         match cloned_state_recv.set_device_bot(ip, seat, true, bot).await {
