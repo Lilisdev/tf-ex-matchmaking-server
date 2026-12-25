@@ -48,6 +48,8 @@ pub const PROVISIONAL_MATCHES: u32 = 10;
 /// proportion"): the best bot is 1000, the others scaled by the same factor (1200/1500/1800 ×
 /// 1000/1800 = 667/833/1000).
 pub const BOT_LADDER: [i32; 3] = [667, 833, 1000];
+/// What a page may say its bot is worth. The site's bots go from 882 to 1753 (25/12).
+pub const BOT_RANGE: std::ops::RangeInclusive<i32> = 400..=2600;
 /// The rating deviation a bot is played with (its rating is known and never moves).
 pub const BOT_RD: f64 = 50.0;
 /// The share of the Glicko-2 change a human gets from a match with a bot.

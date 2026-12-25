@@ -36,7 +36,8 @@ pub enum Opponents {
     /// remove the 'after 20 s'"): no bot joins by itself any more; kept for clients that send it.
     Any,
     /// A chosen bot at once (user, 10/12: "while in the queue you can pick a bot to play
-    /// against"): "bot:1500" = the bot of that fixed rating (one of `BOT_LADDER`).
+    /// against"): "bot:1500" = a bot worth that. The page takes it from the site's ranking, just above the
+    /// player (user, 22/12), and plays it itself, as it reports the result.
     Bot(i32),
 }
 
@@ -44,7 +45,7 @@ impl Opponents {
     pub fn parse(value: &str) -> Self {
         let lower = value.to_ascii_lowercase();
         if let Some(r) = lower.strip_prefix("bot:").and_then(|r| r.parse::<i32>().ok()) {
-            if crate::quickplay_ranking::BOT_LADDER.contains(&r) {
+            if crate::quickplay_ranking::BOT_RANGE.contains(&r) {
                 return Self::Bot(r);
             }
         }
@@ -387,7 +388,7 @@ impl AppState {
 
     /// Hyperfold: a Quick Play match against a bot. The searcher's device is the host and plays
     /// the bot (a lobby bot, as AddBot) on the seat after its own players; the bot's fixed rating
-    /// is the one of `BOT_LADDER` nearest to the searcher's rating. Nobody else joins it.
+    /// is the one its page gives, else the one of `BOT_LADDER` nearest to the searcher's rating. Nobody else joins it.
     /// With `QP_ONLINE_BOT_CMD` (user 18/12) the seat is kept for an online bot the command
     /// launches (`online_bot`); `fall_back_to_lobby_bots` seats the lobby bot if none comes.
     async fn make_bot_match(
@@ -458,6 +459,8 @@ impl AppState {
         // The online bot plays our rules only.
         let online_bot = match self.online_bot().filter(|_| searcher.rules == Rules::Hyperfold) {
             Some(config) => {
+                // The program behind QP_ONLINE_BOT_CMD has the strengths of the ladder only.
+                let bot_rating = crate::quickplay_ranking::nearest_bot_rating(bot_rating as f64);
                 let map_id = config.pick_map();
                 lobby.reserve_online_bot_seat(searcher.local_players, bot_rating, map_id)?;
                 let request = OnlineBotRequest {
@@ -1156,7 +1159,13 @@ mod tests {
         assert_eq!(Opponents::parse(""), Opponents::Humans);
         assert_eq!(Opponents::parse("bot:1000"), Opponents::Bot(1000));
         assert_eq!(Opponents::parse("BOT:667"), Opponents::Bot(667));
-        assert_eq!(Opponents::parse("bot:1650"), Opponents::Humans);
+        // Any strength of the site's ranking; not a number nobody has.
+        assert_eq!(Opponents::parse("bot:1650"), Opponents::Bot(1650));
+        assert_eq!(Opponents::parse("bot:400"), Opponents::Bot(400));
+        assert_eq!(Opponents::parse("bot:2600"), Opponents::Bot(2600));
+        assert_eq!(Opponents::parse("bot:399"), Opponents::Humans);
+        assert_eq!(Opponents::parse("bot:2601"), Opponents::Humans);
+        assert_eq!(Opponents::parse("bot:"), Opponents::Humans);
 
         let msg: crate::msg::ClientMsg =
             serde_json::from_str(r#"{"EnterQuickPlay":{"name":"A","is_wide":false}}"#).unwrap();

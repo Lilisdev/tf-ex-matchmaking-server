@@ -39,7 +39,7 @@ are snake_case, and `Lobby` and its children are PascalCase, as in the existing 
 | ---------- | ---------------------------------------------------------------------------------------- |
 | `"humans"` | Other players only. Never a bot, however long the wait (the default).                    |
 | `"bots"`   | A match against a bot at once.                                                            |
-| `"bot:R"`  | A match at once against the bot of rating R (667, 833 or 1000), picked by the player.   |
+| `"bot:R"`  | A match at once against a bot worth R (400 to 2600), which the page takes from the site's ranking. |
 | `"any"`    | Other players only (user 17/12: no bot joins by itself; a bot comes only with Y, `"bots"`). |
 
 What happens with a bot:
