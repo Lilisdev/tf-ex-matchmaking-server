@@ -80,6 +80,24 @@ impl AppState {
         Ok(room_id)
     }
 
+    /// A device of the lobby adds one of its controllers (`None`) or takes it out of a seat. Returns the lobby to update.
+    pub async fn set_guest(&self, addr: SocketAddr, seat: Option<usize>) -> Result<String, String> {
+        let member = addr.to_string();
+        let mut lobbies = self.lobbies.lock().await;
+        let lobby = lobbies
+            .iter_mut()
+            .find(|l| l.players().iter().any(|p| p.addr() == member))
+            .ok_or("Not in a lobby".to_string())?;
+        if lobby.in_game() || lobby.series_in_progress() {
+            return Err("Lobby already started".to_string());
+        }
+        match seat {
+            None => lobby.add_guest(&member)?,
+            Some(seat) => lobby.remove_guest(&member, seat)?,
+        }
+        Ok(lobby.room_id())
+    }
+
     /// The host gives the crown to another device. Returns the lobby to update.
     pub async fn give_crown(&self, addr: SocketAddr, seat: usize) -> Result<String, String> {
         let member = addr.to_string();
@@ -303,6 +321,40 @@ mod tests {
         assert_eq!(left.len(), 1);
         assert_eq!(left[0].seat(), 3);
         assert_eq!(left[0].local_index(), 1, "renumbered");
+    }
+
+    #[tokio::test]
+    async fn any_device_adds_its_other_controllers() {
+        let (state, host, guest, room) = two_in_a_lobby().await;
+        assert!(state.set_guest(test_addr(9), None).await.is_err(), "not in the lobby");
+        state.set_bot(host, 3, true).await.unwrap();
+        state.set_guest(guest, None).await.unwrap();
+        assert!(state.set_guest(guest, None).await.is_err(), "no seat left");
+        let l = lobby(&state, &room).await;
+        let own: Vec<_> = l.players().into_iter().filter(|p| p.addr() == guest.to_string()).collect();
+        assert_eq!(own.iter().map(|p| (p.seat(), p.local_index(), p.is_bot())).collect::<Vec<_>>(), vec![(1, 0, false), (2, 1, false)]);
+        assert!(own.iter().all(|p| !p.is_host() && !p.ready()));
+        assert!(state.set_guest(host, Some(2)).await.is_err(), "another device's controller");
+        assert!(state.set_guest(host, Some(3)).await.is_err(), "a bot is not a controller");
+        assert!(state.set_guest(guest, Some(1)).await.is_err(), "the device's first player leaves the lobby instead");
+        state.set_guest(guest, Some(2)).await.unwrap();
+        assert_eq!(lobby(&state, &room).await.players().len(), 3);
+    }
+
+    #[tokio::test]
+    async fn controllers_and_bots_of_the_host_keep_their_order() {
+        let host = test_addr(1);
+        let state = state_with_clients(&[host]).await;
+        let room = state.add_lobby(&mut lobby_payload(LobbyKind::Standard, "room-1"), host, 1).await.unwrap().room_id();
+        state.set_visibility(host, "private".to_string()).await.unwrap();   // the lobbies Hyperfold opens are private
+        assert_eq!(lobby(&state, &room).await.kind(), LobbyKind::Private);
+        state.set_guest(host, None).await.unwrap();
+        state.set_bot(host, 2, true).await.unwrap();
+        state.set_guest(host, None).await.unwrap();
+        state.set_guest(host, Some(1)).await.unwrap();
+        let mut left: Vec<_> = lobby(&state, &room).await.players().into_iter().map(|p| (p.local_index(), p.seat(), p.is_bot())).collect();
+        left.sort();
+        assert_eq!(left, vec![(0, 0, false), (1, 2, true), (2, 3, false)]);
     }
 
     #[tokio::test]

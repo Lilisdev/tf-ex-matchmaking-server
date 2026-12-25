@@ -1007,14 +1007,48 @@ impl Lobby {
             .iter()
             .position(|p| p.seat == seat && p.addr == host_addr && p.is_guest() && p.name == BOT_NAME)
             .ok_or(format!("No bot on seat {}", seat))?;
-        self.players.remove(index);
-        let mut guests: Vec<&mut Player> = self.players.iter_mut().filter(|p| p.addr == host_addr && p.is_guest()).collect();
+        self.remove_local(index);
+        Ok(())
+    }
+
+    /// Another controller of a device already here: one more local player on the first free seat.
+    pub fn add_guest(&mut self, addr: &str) -> Result<(), String> {
+        if self.versus_busy() { return Err("Server duel already reserved".into()); }
+        if !matches!(self.kind, LobbyKind::Standard | LobbyKind::Private) {
+            return Err("Not in this kind of lobby".into());
+        }
+        let owner = self.players.iter().find(|p| p.addr == addr && !p.is_guest()).cloned().ok_or("Not in the lobby".to_string())?;
+        if self.players.iter().filter(|p| p.addr == addr && !p.is_bot()).count() >= MAX_LOCAL_PLAYERS {
+            return Err("Too many players on this device".into());
+        }
+        if self.free_seats() == 0 {
+            return Err("No free seat".into());
+        }
+        let next = self.players.iter().filter(|p| p.addr == addr).map(|p| p.local_index).max().unwrap_or(0) + 1;
+        self.add_player(Player::guest_from(&owner, next));
+        self.unready_all_but_bots();
+        Ok(())
+    }
+
+    /// That controller leaves; its device's other local players keep their order.
+    pub fn remove_guest(&mut self, addr: &str, seat: usize) -> Result<(), String> {
+        let index = self
+            .players
+            .iter()
+            .position(|p| p.seat == seat && p.addr == addr && p.is_guest() && !p.is_bot())
+            .ok_or(format!("No guest of this device on seat {}", seat))?;
+        self.remove_local(index);
+        Ok(())
+    }
+
+    fn remove_local(&mut self, index: usize) {
+        let addr = self.players.remove(index).addr;
+        let mut guests: Vec<&mut Player> = self.players.iter_mut().filter(|p| p.addr == addr && p.is_guest()).collect();
         guests.sort_by_key(|p| p.local_index);
         for (i, guest) in guests.into_iter().enumerate() {
             guest.local_index = i + 1;
         }
         self.membership_changed_at = Some(Instant::now());
-        Ok(())
     }
 
     fn unready_all_but_bots(&mut self) {

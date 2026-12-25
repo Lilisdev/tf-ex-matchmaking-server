@@ -266,6 +266,12 @@ pub enum ClientMsg {
         #[serde(default)]
         bot: Option<String>,
     },
+    /// Hyperfold: another controller of this device takes the first free seat (any device of the lobby, not only the host's).
+    AddGuest {},
+    /// Hyperfold: that controller gives its seat back.
+    RemoveGuest {
+        seat: usize,
+    },
     /// Hyperfold: the host removes a bot of its own device from a seat.
     RemoveBot {
         seat: usize,
