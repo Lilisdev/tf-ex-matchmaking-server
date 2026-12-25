@@ -131,6 +131,8 @@ pub struct IdentityKeys {
     /// None: the file exists and cannot be read.
     keys: Option<Mutex<Keys>>,
     path: Option<PathBuf>,
+    /// Every Steam identity is believed: a server whose players all sign in with the same test account.
+    off: bool,
 }
 
 impl IdentityKeys {
@@ -138,6 +140,7 @@ impl IdentityKeys {
         Self {
             keys: Some(Mutex::default()),
             path: None,
+            off: false,
         }
     }
 
@@ -157,17 +160,26 @@ impl IdentityKeys {
                 Self {
                     keys: Some(Mutex::new(Keys { file, codes: HashMap::new() })),
                     path: Some(path),
+                    off: false,
                 }
             }
             Err(err) => {
                 error!("Identity keys in {} unreadable ({}): Steam accounts are NOT rated", path.display(), err);
-                Self { keys: None, path: None }
+                Self { keys: None, path: None, off: false }
             }
         }
     }
 
-    /// Next to the ratings (`RATINGS_DIR`).
+    pub fn turned_off() -> Self {
+        Self { keys: None, path: None, off: true }
+    }
+
+    /// Next to the ratings (`RATINGS_DIR`), or off (`IDENTITY_KEYS=off`).
     pub fn from_env() -> Self {
+        if std::env::var("IDENTITY_KEYS").is_ok_and(|v| v == "off") {
+            warn!("IDENTITY_KEYS=off: Steam identities are believed without a key");
+            return Self::turned_off();
+        }
         let dir = std::env::var("RATINGS_DIR")
             .unwrap_or_else(|_| crate::quickplay_ranking::DEFAULT_RATINGS_DIR.to_string());
         Self::open(Path::new(&dir))
@@ -188,7 +200,7 @@ impl IdentityKeys {
 
     /// Whether this client may play the rated matches of `player_id`.
     pub fn claim(&self, player_id: &str, key: Option<&Secret>) -> Claim {
-        let Some(account) = page_steam_account(player_id) else {
+        let Some(account) = page_steam_account(player_id).filter(|_| !self.off) else {
             return Claim::Rated;
         };
         let digest = key.map(Secret::key_digest);
@@ -528,6 +540,15 @@ mod tests {
         assert_eq!(keys.claim("hf:LILI#14a67b", None), Claim::Rated);
         assert_eq!(std::fs::read_to_string(dir.join(IDENTITY_KEYS_FILE)).unwrap(), "{ half");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn turned_off_everyone_shares_the_test_account() {
+        let keys = IdentityKeys::turned_off();
+        for key in [Some(key(1)), Some(key(2)), None] {
+            assert_eq!(keys.claim(TOUCH, key.as_ref()), Claim::Rated);
+        }
+        assert_eq!(keys.status(ACCOUNT, &key(1)), LinkStatus::Unavailable);
     }
 
     #[test]

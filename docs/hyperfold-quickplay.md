@@ -207,6 +207,7 @@ by the browser (`src/identity_keys.rs`).
 | env                 | default | meaning                                                         |
 | ------------------- | ------- | --------------------------------------------------------------- |
 | `RATINGS_DIR`       | `/data` | The ratings are saved to `$RATINGS_DIR/quickplay-ratings.json`. |
+| `IDENTITY_KEYS`     | on      | `off`: Steam identities are believed without a key, for a server where everyone has the same test account. |
 | `QP_BOT_AFTER_SECS` | -       | Removed (17/12): no bot joins a search by itself any more.      |
 | `QP_ONLINE_BOT_CMD` | unset   | Bot matches wait for an online bot this command launches (section 2). Unset: the lobby bot at once. |
 | `QP_ONLINE_BOT_WAIT_SECS` | `15` | Seconds a bot match waits for its online bot before the lobby bot plays. |
