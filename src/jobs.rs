@@ -4,7 +4,7 @@ use tokio::time::{self, Duration};
 
 use crate::{
     constants::{
-        CONNECTIVITY_TICK_INTERVAL, PURGE_JOB_INTERVAL, QUICK_PLAY_TICK_INTERVAL,
+        CONNECTIVITY_TICK_INTERVAL, COOP_BOT_TICK_INTERVAL, PURGE_JOB_INTERVAL, QUICK_PLAY_TICK_INTERVAL,
         REPORTS_PURGE_INTERVAL, REPORTS_RETENTION_SECS,
     },
     state::AppState,
@@ -32,6 +32,14 @@ async fn connectivity(state: Arc<AppState>) {
     loop {
         interval.tick().await;
         state.connectivity_tick().await;
+    }
+}
+
+async fn coop_bot(state: Arc<AppState>) {
+    let mut interval = time::interval(Duration::from_secs(COOP_BOT_TICK_INTERVAL));
+    loop {
+        interval.tick().await;
+        state.coop_bot_tick().await;
     }
 }
 
@@ -65,6 +73,8 @@ pub async fn spawn_jobs(state: Arc<AppState>) {
         _ = (ranking.run_jobs(state.clone())) => {
         },
         _ = (connectivity(state.clone())) => {
+        },
+        _ = (coop_bot(state.clone())) => {
         },
         _ = (purge_reports(state.clone())) => {
         }

@@ -26,6 +26,9 @@ pub static SERIES_READY_SECONDS: u64 = 60;
 
 pub static CONNECTIVITY_TICK_INTERVAL: u64 = 1;
 
+/// How often the co-op bot's service is asked whether it is there.
+pub static COOP_BOT_TICK_INTERVAL: u64 = 10;
+
 /// How long a pair of players or a player and the relay gets to connect before it counts as failed
 pub static CONNECTION_CHECK_SECS: u64 = 10;
 

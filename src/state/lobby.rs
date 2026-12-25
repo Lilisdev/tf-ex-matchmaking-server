@@ -1011,6 +1011,16 @@ impl Lobby {
         self.versus_pending.is_some() || (self.kind != LobbyKind::QuickPlay && self.players.iter().any(|p| p.server_bot))
     }
 
+    /// Quest or Dark World (`TowerFall.Modes`).
+    pub fn is_coop(&self) -> bool {
+        matches!(self.game_data.mode, 0 | 1)
+    }
+
+    /// More bots the host may ask this server for.
+    pub(super) fn offer_server_bots(&mut self, ids: Vec<String>) {
+        self.server_bots.extend(ids);
+    }
+
     pub(super) fn mark_versus_bot(&mut self, peer: &str, seat: usize, kind: String) {
         let player = self.players.iter_mut().find(|p| p.room_peer_id == peer).expect("newly seated peer");
         player.seat = seat;
