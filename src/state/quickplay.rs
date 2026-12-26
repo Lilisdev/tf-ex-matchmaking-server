@@ -125,7 +125,32 @@ pub fn should_auto_start(
             || (secs_since_all_ready >= grace_secs && secs_since_membership_change >= grace_secs))
 }
 
+/// A search sent again this soon after its match was found was already on its way when it was found.
+const SAME_SEARCH: std::time::Duration = std::time::Duration::from_secs(3);
+
 impl AppState {
+    /// Hyperfold: the lobby that this device's search just found. TF.EX sends the search, then our mod sends it again half a second
+    /// later: with somebody already waiting, the first one makes the match, and the second one used to take the player out of it and
+    /// back in under another peer id. Its game, already at the archers, then left the lobby: both players stayed there (26/12).
+    pub async fn just_matched(&self, addr: SocketAddr) -> Option<String> {
+        let addr = addr.to_string();
+        let lobbies = self.lobbies.lock().await;
+        lobbies
+            .iter()
+            .find(|l| {
+                l.kind() == LobbyKind::QuickPlay
+                    && !l.in_game()
+                    && l.has_member(&addr)
+                    && l.matched.iter().any(|(a, at)| *a == addr && at.elapsed() < SAME_SEARCH)
+            })
+            .map(|l| l.room_id())
+    }
+
+    fn note_matched(lobby: &mut Lobby, addr: &str) {
+        lobby.matched.retain(|(a, _)| a != addr);
+        lobby.matched.push((addr.to_string(), Instant::now()));
+    }
+
     pub async fn enter_quick_play(
         &self,
         addr: SocketAddr,
@@ -202,10 +227,13 @@ impl AppState {
                 .seat_member(lobby, addr, name, true, local_players)
                 .await
             {
-                Ok(room_peer_id) => QuickPlayOutcome::Seated {
-                    lobby: lobby.clone(),
-                    room_peer_id,
-                },
+                Ok(room_peer_id) => {
+                    Self::note_matched(lobby, &addr.to_string());
+                    QuickPlayOutcome::Seated {
+                        lobby: lobby.clone(),
+                        room_peer_id,
+                    }
+                }
                 Err(message) => QuickPlayOutcome::Failed { message },
             };
         }
@@ -309,6 +337,8 @@ impl AppState {
                 local_players,
             );
 
+            Self::note_matched(&mut lobby, &partner.addr.to_string());
+            Self::note_matched(&mut lobby, &addr.to_string());
             lobbies.push(lobby.clone());
 
             histogram!(telemetry::QUICKPLAY_WAIT_SECONDS)
@@ -572,6 +602,7 @@ impl AppState {
                             .await
                         {
                             Ok(peer) => {
+                                Self::note_matched(lobby, &queued.addr.to_string());
                                 histogram!(telemetry::QUICKPLAY_WAIT_SECONDS)
                                     .record(queued.queued_at.elapsed().as_secs_f64());
 
@@ -791,6 +822,31 @@ mod tests {
         };
 
         assert_eq!(lobby.players().len(), 3);
+    }
+
+    #[tokio::test]
+    async fn a_search_sent_twice_keeps_the_match_it_found() {
+        let (first, second, third) = (test_addr(1), test_addr(2), test_addr(3));
+        let state = state_with_clients(&[first, second, third]).await;
+        for (addr, name) in [(first, "first"), (second, "second")] {
+            assert_eq!(state.just_matched(addr).await, None, "nothing found yet");
+            state.enter_quick_play(addr, name.to_string(), false, 1, Opponents::Humans).await;
+        }
+        let room = state.lobbies.lock().await[0].room_id();
+        assert_eq!(state.just_matched(first).await, Some(room.clone()), "who waited");
+        assert_eq!(state.just_matched(second).await, Some(room.clone()), "who came");
+
+        assert_eq!(state.just_matched(third).await, None);
+        state.enter_quick_play(third, "third".to_string(), false, 1, Opponents::Humans).await;
+        assert_eq!(state.just_matched(third).await, Some(room), "who was seated in the open lobby");
+
+        // Gone from it, or a search much later: a new one.
+        state.remove_from_lobby(second, crate::state::lobby::Departure::Left).await.unwrap();
+        assert_eq!(state.just_matched(second).await, None, "it left");
+        for (_, at) in state.lobbies.lock().await[0].matched.iter_mut() {
+            *at = Instant::now().checked_sub(SAME_SEARCH).unwrap();
+        }
+        assert_eq!(state.just_matched(first).await, None, "a search of its own, later");
     }
 
     #[tokio::test]

@@ -153,6 +153,9 @@ pub struct Lobby {
     /// Players who just came back: their link to the others may still be missing, nobody votes against them for a while.
     #[serde(skip)]
     returned: Vec<(String, Instant)>,
+    /// Hyperfold: when the Quick Play search seated each device (its address) here.
+    #[serde(skip)]
+    pub(super) matched: Vec<(String, Instant)>,
     #[serde(skip)]
     origin: Option<Location>,
     #[serde(skip)]
@@ -1556,6 +1559,7 @@ impl LobbyBuilder {
             away: vec![],
             removal_votes: vec![],
             returned: vec![],
+            matched: vec![],
             origin: self.origin,
             membership_changed_at: None,
             all_ready_since: None,

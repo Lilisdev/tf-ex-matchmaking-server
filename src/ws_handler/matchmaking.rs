@@ -388,6 +388,11 @@ pub async fn handle_socket(
                         info!("{who} entered the quickplay queue (wide: {is_wide}, local players: {local_players}, opponents: {opponents})");
                         let opponents = Opponents::parse(&opponents);
 
+                        if let Some(room_id) = cloned_state_recv.just_matched(ip).await {
+                            info!("{who} sent again the search that found lobby {room_id}, kept there");
+                            continue;
+                        }
+
                         cloned_state_recv
                             .ranking()
                             .exit_ranked(&cloned_state_recv, ip)
