@@ -1331,9 +1331,9 @@ pub struct Player {
 /// The name of a lobby bot (AddBot): its device's players know it by it.
 pub const BOT_NAME: &str = "BOT";
 
-/// The mode of every Quick Play match, whatever the number of archers (user, 22/12: Headhunters, 10 points to
-/// win, tournament rules; the game's side sets the goal and the rules).
-pub const QUICK_PLAY_MODE: i32 = crate::constants::HEAD_HUNTERS_MODE;
+/// The mode of every Quick Play match, whatever the number of archers (user, 26/12: Last Man Standing; it was
+/// Headhunters). Tournament rules; the game's side sets the goal and the rules.
+pub const QUICK_PLAY_MODE: i32 = crate::constants::LAST_MAN_STANDING_MODE;
 
 pub fn is_valid_local_players(local_players: usize) -> bool {
     (1..=MAX_LOCAL_PLAYERS).contains(&local_players)

@@ -1069,21 +1069,21 @@ mod tests {
     }
 
     #[test]
-    fn quick_play_is_headhunters_at_two_and_three() {
-        use crate::constants::HEAD_HUNTERS_MODE;
+    fn quick_play_is_last_man_standing_at_two_and_three() {
+        use crate::constants::LAST_MAN_STANDING_MODE;
         let mut two = crate::state::lobby::LobbyBuilder::new().name("QP".into()).room_id("r2".into())
-            .game_data(GameData { map_id: 3, mode: 3, match_length: 2, variants: vec![], seed: 1, best_of: 0 })
+            .game_data(GameData { map_id: 3, mode: 4, match_length: 2, variants: vec![], seed: 1, best_of: 0 })
             .players(vec![Player::new("a".into(), "1".into(), "p1".into(), true), Player::new("b".into(), "2".into(), "p2".into(), false)])
             .kind(LobbyKind::QuickPlay).build();
         two.set_quick_play_mode();
-        assert_eq!(two.game_data().mode, HEAD_HUNTERS_MODE);
+        assert_eq!(two.game_data().mode, LAST_MAN_STANDING_MODE);
         assert_eq!(two.game_data().map_id, -1);
         let mut three = crate::state::lobby::LobbyBuilder::new().name("QP".into()).room_id("r3".into())
-            .game_data(GameData { map_id: 3, mode: 3, match_length: 2, variants: vec![], seed: 1, best_of: 0 })
+            .game_data(GameData { map_id: 3, mode: 4, match_length: 2, variants: vec![], seed: 1, best_of: 0 })
             .players(vec![Player::new("a".into(), "1".into(), "p1".into(), true), Player::new("b".into(), "2".into(), "p2".into(), false), Player::new("c".into(), "3".into(), "p3".into(), false)])
             .kind(LobbyKind::QuickPlay).build();
         three.set_quick_play_mode();
-        assert_eq!(three.game_data().mode, HEAD_HUNTERS_MODE);
+        assert_eq!(three.game_data().mode, LAST_MAN_STANDING_MODE);
     }
 
     #[test]
@@ -1356,7 +1356,7 @@ mod tests {
 
         let env = read_launch(&out).await;
         let expected = format!(
-            "QP_BOT_RATING=833\nQP_IS_WIDE=false\nQP_LOCAL_PLAYERS=1\nQP_MAP_ID={}\nQP_MM_URL=ws://127.0.0.1:3170\nQP_MODE=4\nQP_ROOM_ID={}\n",
+            "QP_BOT_RATING=833\nQP_IS_WIDE=false\nQP_LOCAL_PLAYERS=1\nQP_MAP_ID={}\nQP_MM_URL=ws://127.0.0.1:3170\nQP_MODE=3\nQP_ROOM_ID={}\n",
             map_id,
             lobby.room_id()
         );
@@ -1403,7 +1403,7 @@ mod tests {
         let lobby = lobbies.first_mut().unwrap();
         lobby.set_quick_play_mode();
         assert_eq!(lobby.game_data().map_id, 10, "the online bot's tower at the start");
-        assert_eq!(lobby.game_data().mode, crate::constants::HEAD_HUNTERS_MODE);
+        assert_eq!(lobby.game_data().mode, crate::constants::LAST_MAN_STANDING_MODE);
     }
 
     #[tokio::test]
